@@ -38,7 +38,9 @@ settings). Settings → *Show onboarding* plays it again.
   brands (Vivobarefoot and other barefoot and Nordic brands), and it works out the size and opens a
   shopping search for it, or copies a prompt for an AI agent to find pairs that fit and are in stock
   now. A second-hand switch searches Finn.no and Tise instead. The size is the foot plus 12 mm of
-  growing room as inner length, and EU ≈ inner length in cm × 1.5.
+  growing room as inner length. A shoe's EU size counts the length of its last, which runs about
+  10 mm longer than the insole, so EU ≈ (insole + 10 mm) in cm × 1.5, rounded up. Tap a saved
+  measurement in settings to see how the sizes around it fit.
 - **Lock** (top corner): tap it before putting things on the screen. Touches then do nothing, but
   the volume buttons still work. Slide the lock down its track to unlock. The Action button can
   toggle it too: Settings → Action Button → Shortcut → Littlefoot → Touch Lock.

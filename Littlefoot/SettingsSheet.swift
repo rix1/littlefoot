@@ -22,15 +22,24 @@ struct SettingsSheet: View {
                 if !model.saved.isEmpty {
                     Section {
                         ForEach($model.saved) { $item in
-                            HStack {
-                                TextField("Name", text: $item.name)
-                                Spacer()
-                                VStack(alignment: .trailing, spacing: 2) {
-                                    Text(format(item.reading, digits: 1))
-                                        .monospacedDigit()
-                                    Text("\(item.date.formatted(.dateTime.day().month().year())) · from \(item.edge.name.lowercased())")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                            NavigationLink {
+                                SavedMeasurementView(item: $item, model: model)
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.name)
+                                        Text(item.date.formatted(.dateTime.day().month().year()))
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text(format(item.reading, digits: 1))
+                                            .monospacedDigit()
+                                        Text("EU \(ShoeSize(footMM: item.reading).eu)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
                             }
                         }
@@ -38,7 +47,7 @@ struct SettingsSheet: View {
                     } header: {
                         Text("Saved measurements")
                     } footer: {
-                        Text("Shown as dimmed lines on the ruler. Tap a name to change it, swipe to delete.")
+                        Text("Shown as dimmed lines on the ruler. Tap one for shoe sizes and to rename it, swipe to delete.")
                     }
                 }
 

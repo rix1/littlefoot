@@ -58,10 +58,14 @@ struct ShoeBrand: Identifiable, Hashable {
     ]
 }
 
-/// Shoe size from foot length. Kids' shoes want growing room in front of the toes; Vivobarefoot
-/// asks for 6–14 mm, and 12 mm is a common rule for children. EU sizes count Paris points
-/// (2/3 cm) of the shoe's length, so EU ≈ inner length in cm × 1.5. Brands differ, so the inner
-/// length is the number to check against each size chart.
+/// Shoe size from foot length. Kids' shoes want room in front of the toes to grow into;
+/// Vivobarefoot asks for 6–14 mm, and 12 mm is a common rule for children.
+///
+/// EU sizes count Paris points (2/3 cm) of the shoe's last, which runs about 10 mm longer than the
+/// insole: Hugo Boss's kids' chart has 13.0, 13.6 and 14.3 cm insoles for EU 21, 22 and 23. So
+/// an EU size's insole is size / 1.5 cm less 10 mm. (Taking the insole as size / 1.5, as an
+/// earlier version did, suggests shoes about a size and a half too small.) Brands differ by up to
+/// a size, so the insole length is the number to check against each brand's chart.
 struct ShoeSize {
     static let growingRoom = 12.0
 
@@ -70,8 +74,34 @@ struct ShoeSize {
 
     let footMM: Double
 
+    /// What to look for inside the shoe.
     var innerLengthMM: Double { footMM + Self.growingRoom }
-    var eu: Int { Int((innerLengthMM / 10 * 1.5).rounded()) }
+
+    /// The smallest size that leaves the growing room (within half a millimetre).
+    var eu: Int {
+        Int((((innerLengthMM - 0.5) + 10) / 10 * 1.5).rounded(.up))
+    }
+
+    /// Roughly how long the insole of an EU size is, in mm.
+    static func insole(eu: Int) -> Double {
+        Double(eu) / 1.5 * 10 - 10
+    }
+
+    /// Room in front of the toes in an EU size.
+    func room(eu: Int) -> Double {
+        Self.insole(eu: eu) - footMM
+    }
+
+    /// How a size with this much toe room fits.
+    static func fit(room: Double) -> String {
+        switch room {
+        case ..<6: "Too small"
+        case ..<10: "Snug: fits now, outgrown soon"
+        case ..<17: "Good fit, with room to grow"
+        case ..<22: "Roomy: winter boots with thick socks"
+        default: "Too big"
+        }
+    }
 
     /// New: Google's Shopping tab. Second hand: Finn.no and Tise, the Norwegian marketplaces.
     func searchURL(brands: [String], season: Season, secondHand: Bool) -> URL {
@@ -166,6 +196,8 @@ final class ShoeSearch {
 /// Shop for shoes from a measured foot: pick the foot, the season and brands, then search.
 struct ShoeFinderView: View {
     let model: MeasureModel
+    /// Starts from this foot instead of the longest one.
+    var preselected: SavedMeasurement?
     @State private var search = ShoeSearch()
 
     private struct Foot: Identifiable {
@@ -229,7 +261,11 @@ struct ShoeFinderView: View {
             }
         }
         .onAppear {
-            // Start from the longest foot.
+            if search.footMM == nil, let preselected {
+                search.footMM = preselected.reading
+                search.footName = preselected.name
+            }
+            // Otherwise start from the longest foot.
             if search.footMM == nil, let longest = feet.max(by: { $0.mm < $1.mm }) {
                 search.footMM = longest.mm
                 search.footName = longest.name
@@ -332,7 +368,7 @@ private struct ShoeResults: View {
                         .foregroundStyle(.primary)
                 }
             } footer: {
-                Text("That's the foot plus \(Int(ShoeSize.growingRoom)) mm to grow into. Sizes differ between brands, so check the inner length on each brand's size chart. Vivobarefoot asks for 6–14 mm of room in front of the toes.")
+                Text("That's the foot plus \(Int(ShoeSize.growingRoom)) mm to grow into. EU \(size.eu - 1) would leave \(mm(size.room(eu: size.eu - 1))). Sizes differ between brands, so check the insole length on each brand's size chart. Vivobarefoot asks for 6–14 mm of room in front of the toes.")
             }
 
             Section {
