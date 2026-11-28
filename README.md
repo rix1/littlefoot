@@ -1,4 +1,4 @@
-# Littlefoot
+# <img src="docs/icon.png" width="44" align="center" alt=""> Littlefoot
 
 A one-screen iPhone ruler. A millimetre grid fills the screen, and a guide line gives exact readings.
 Every reading is measured from the **outside edge of the phone**, not the edge of the screen. Put
