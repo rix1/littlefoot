@@ -23,6 +23,15 @@ enum Season: String, CaseIterable, Identifiable {
         }
     }
 
+    /// What to look for, for the agent prompt.
+    var description: String {
+        switch self {
+        case .summer: "summer shoes or sandals"
+        case .springAutumn: "spring and autumn shoes for wet weather (water-resistant)"
+        case .winter: "insulated, waterproof winter boots"
+        }
+    }
+
     /// Norwegian, since the shops are.
     var searchTerms: String {
         switch self {
@@ -56,17 +65,26 @@ struct ShoeBrand: Identifiable, Hashable {
 struct ShoeSize {
     static let growingRoom = 12.0
 
+    /// Vivobarefoot's range of room in front of the toes.
+    static let toeRoom = 6.0...14.0
+
     let footMM: Double
 
     var innerLengthMM: Double { footMM + Self.growingRoom }
     var eu: Int { Int((innerLengthMM / 10 * 1.5).rounded()) }
 
-    func searchURL(brands: [String], season: Season) -> URL {
+    /// New: Google's Shopping tab. Second hand: Finn.no and Tise, the Norwegian marketplaces.
+    func searchURL(brands: [String], season: Season, secondHand: Bool) -> URL {
         let brandPart = brands.count == 1 ? brands[0] : "(" + brands.joined(separator: " OR ") + ")"
-        let query = "\(brandPart) barnesko str \(eu) \(season.searchTerms)"
         var components = URLComponents(string: "https://www.google.com/search")!
-        // udm=28 is Google's Shopping tab.
-        components.queryItems = [URLQueryItem(name: "udm", value: "28"), URLQueryItem(name: "q", value: query)]
+        if secondHand {
+            let query = "\(brandPart) str \(eu) \(season.searchTerms) (site:finn.no OR site:tise.com)"
+            components.queryItems = [URLQueryItem(name: "q", value: query)]
+        } else {
+            let query = "\(brandPart) barnesko str \(eu) \(season.searchTerms)"
+            // udm=28 is Google's Shopping tab.
+            components.queryItems = [URLQueryItem(name: "udm", value: "28"), URLQueryItem(name: "q", value: query)]
+        }
         return components.url!
     }
 }
@@ -82,16 +100,64 @@ final class ShoeSearch {
     var brands: Set<String> {
         didSet { UserDefaults.standard.set(Array(brands), forKey: "shoeBrands") }
     }
+    var secondHand: Bool {
+        didSet { UserDefaults.standard.set(secondHand, forKey: "shoeSecondHand") }
+    }
+    var mode: Mode {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "shoeMode") }
+    }
+
+    enum Mode: String, CaseIterable {
+        case search, agent
+
+        var name: String { self == .search ? "Search shops" : "Ask an agent" }
+    }
 
     init() {
         let defaults = UserDefaults.standard
         season = defaults.string(forKey: "shoeSeason").flatMap(Season.init(rawValue:)) ?? .springAutumn
         brands = Set(defaults.stringArray(forKey: "shoeBrands") ?? ["Vivobarefoot"])
+        secondHand = defaults.bool(forKey: "shoeSecondHand")
+        mode = defaults.string(forKey: "shoeMode").flatMap(Mode.init(rawValue:)) ?? .search
     }
 
     /// Picked brands, in list order.
     var orderedBrands: [String] {
         ShoeBrand.all.map(\.name).filter(brands.contains)
+    }
+
+    /// A prompt for an AI agent with web access to find shoes that fit and can be bought now.
+    var agentPrompt: String {
+        let size = ShoeSize(footMM: footMM ?? 0)
+        let low = size.footMM + ShoeSize.toeRoom.lowerBound
+        let high = size.footMM + ShoeSize.toeRoom.upperBound
+        let brandList = orderedBrands.joined(separator: ", ")
+        let condition = secondHand
+            ? "Second hand: look on Finn.no and Tise first, then other second-hand sites that deliver to Norway."
+            : "New shoes, from shops that sell to Norway."
+        let stock = secondHand
+            ? "Only listings that are still active, with the size stated in the listing. Open each listing to check it hasn't been sold or taken down."
+            : "Only pairs that are in stock in the right size right now. Open each product page and check that the size can actually be picked and isn't sold out. Don't go by search snippets, price comparison pages or what you remember."
+        return """
+        Help me find shoes for my child that fit and that I can buy right now.
+
+        Foot
+        - Foot length: \(promptMM(size.footMM)), measured heel to longest toe (the longer foot).
+        - Look for an inner length of about \(promptMM(size.innerLengthMM)): the foot plus \(Int(ShoeSize.growingRoom)) mm to grow into. Anything from \(promptMM(low)) to \(promptMM(high)) is fine.
+        - That's roughly EU \(size.eu), but sizes differ between brands. Use each brand's own size chart and its inner length, not the EU number.
+
+        What I want
+        - Season: \(season.description).
+        - Brands: \(brandList). Stick to these, and only suggest something else if none of them has a pair that fits and is available.
+        - \(condition)
+        - I live in Norway, so prices in NOK, and shops or sellers that deliver here.
+
+        Availability matters most
+        - \(stock)
+        - If nothing fits and is available, say so rather than filling the list.
+
+        Answer with up to 5 options, best first. For each: brand and model, the size to order and its inner length from the brand's chart, price, shop or seller, a direct link, and that you checked it's available today.
+        """
     }
 }
 
@@ -245,11 +311,12 @@ private struct BrandStep: View {
     }
 }
 
-// MARK: - Step 4: size and searches
+// MARK: - Step 4: size and searches, or a prompt for an agent
 
 private struct ShoeResults: View {
-    let search: ShoeSearch
+    @Bindable var search: ShoeSearch
     @Environment(\.openURL) private var openURL
+    @State private var copied = false
 
     var body: some View {
         let size = ShoeSize(footMM: search.footMM ?? 0)
@@ -269,24 +336,64 @@ private struct ShoeResults: View {
             }
 
             Section {
-                if brands.count > 1 {
-                    searchRow(title: "All \(brands.count) brands", brands: brands, size: size)
+                Picker("Mode", selection: $search.mode) {
+                    ForEach(ShoeSearch.Mode.allCases, id: \.self) { Text($0.name) }
                 }
-                ForEach(brands, id: \.self) { brand in
-                    searchRow(title: brand, brands: [brand], size: size)
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+
+                Toggle("Second hand", isOn: $search.secondHand)
+            }
+
+            switch search.mode {
+            case .search:
+                Section {
+                    if brands.count > 1 {
+                        searchRow(title: "All \(brands.count) brands", brands: brands, size: size)
+                    }
+                    ForEach(brands, id: \.self) { brand in
+                        searchRow(title: brand, brands: [brand], size: size)
+                    }
+                } header: {
+                    Text("\(search.season.name) shoes, size \(size.eu)")
+                } footer: {
+                    Text(search.secondHand
+                         ? "Searches Finn.no and Tise in Safari."
+                         : "Opens a shopping search in Safari.")
                 }
-            } header: {
-                Text("\(search.season.name) shoes, size \(size.eu)")
-            } footer: {
-                Text("Opens a shopping search in Safari.")
+
+            case .agent:
+                Section {
+                    Button {
+                        UIPasteboard.general.string = search.agentPrompt
+                        copied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { copied = false }
+                    } label: {
+                        Label(copied ? "Copied" : "Copy prompt", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    }
+                    ShareLink(item: search.agentPrompt) {
+                        Label("Share prompt", systemImage: "square.and.arrow.up")
+                    }
+                } footer: {
+                    Text("Paste it into an AI agent that can browse the web. It asks for pairs that fit and are in stock now, with links.")
+                }
+
+                Section("Prompt") {
+                    Text(search.agentPrompt)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
             }
         }
         .navigationTitle("Shoes")
+        .sensoryFeedback(.success, trigger: copied) { _, now in now }
     }
 
     private func searchRow(title: String, brands: [String], size: ShoeSize) -> some View {
         Button {
-            openURL(size.searchURL(brands: brands, season: search.season))
+            openURL(size.searchURL(brands: brands, season: search.season, secondHand: search.secondHand))
         } label: {
             HStack {
                 Text(title).foregroundStyle(.primary)
@@ -300,4 +407,9 @@ private struct ShoeResults: View {
 
 private func mm(_ value: Double) -> String {
     value.formatted(.number.precision(.fractionLength(1))) + " mm"
+}
+
+/// With a decimal point whatever the phone's locale: the prompt is in English.
+private func promptMM(_ value: Double) -> String {
+    String(format: "%.1f mm", locale: Locale(identifier: "en_US_POSIX"), value)
 }

@@ -29,8 +29,9 @@ guide to the other end.
   when zero moves. Saved lines can only be renamed or deleted in settings.
 - **Find shoes** (in settings) is what this is all for: pick a measured foot, the season and a few
   brands (Vivobarefoot and other barefoot and Nordic brands), and it works out the size and opens a
-  shopping search for it. The size is the foot plus 12 mm of growing room as inner length, and
-  EU ≈ inner length in cm × 1.5.
+  shopping search for it, or copies a prompt for an AI agent to find pairs that fit and are in stock
+  now. A second-hand switch searches Finn.no and Tise instead. The size is the foot plus 12 mm of
+  growing room as inner length, and EU ≈ inner length in cm × 1.5.
 - **Lock** (top corner): tap it before putting things on the screen. Touches then do nothing, but
   the volume buttons still work. Slide the lock down its track to unlock. The Action button can
   toggle it too: Settings → Action Button → Shortcut → Littlefoot → Touch Lock.
