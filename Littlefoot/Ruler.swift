@@ -121,6 +121,28 @@ struct Orientation: Equatable {
     }
 }
 
+extension Orientation {
+    /// Logical position of a point given in screen coordinates. The inverse of `screenPoint`.
+    func logicalPoint(_ p: CGPoint, screen: CGSize) -> CGPoint {
+        switch down {
+        case .bottom: p
+        case .top: CGPoint(x: screen.width - p.x, y: screen.height - p.y)
+        case .left: CGPoint(x: p.y, y: screen.width - p.x)
+        case .right: CGPoint(x: screen.height - p.y, y: p.x)
+        }
+    }
+
+    /// A movement on screen, as seen in the logical frame.
+    func logicalVector(_ v: CGSize) -> CGSize {
+        switch down {
+        case .bottom: v
+        case .top: CGSize(width: -v.width, height: -v.height)
+        case .left: CGSize(width: v.height, height: -v.width)
+        case .right: CGSize(width: -v.height, height: v.width)
+        }
+    }
+}
+
 /// A guide line across the logical frame, `reading` mm from the zero (bottom) edge.
 struct Guide: Equatable {
     var reading: Double

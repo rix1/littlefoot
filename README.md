@@ -11,6 +11,9 @@ guide to the other end.
   reading are always upright, including upside down and sideways. Lying flat, the phone keeps the
   last edge, so tip it towards the edge you want before you put it down. While a guide is out,
   zero stays put, so you can pick the phone up to read it.
+- **Knock an edge twice** to make it zero, even with a guide out (the guide goes away). Hold the
+  phone with that edge down and knock it on the table, or tap the edge twice while the phone lies
+  flat.
 - **Volume up** pulls a guide out from the zero edge and moves it away. **Volume down** brings it
   back. A press moves 0.5 mm, snapping to the next half millimetre, and holding the button speeds
   up to 1, 2 and then 5 mm steps. Push the guide back into the zero edge and it goes away.
@@ -18,10 +21,10 @@ guide to the other end.
   makes one under your finger.
 - **Double-tap** clears the guide. **Touch and hold** opens settings.
 - **Save** (the bookmark beside the reading) names the measurement and keeps it on the ruler as a
-  dimmed dashed line, measured from whichever edge is zero. Saved lines can only be renamed or
-  deleted in settings.
+  dimmed dashed line where it was measured, from the edge it was measured from, so it stays put
+  when zero moves. Saved lines can only be renamed or deleted in settings.
 - **Lock** (top corner): tap it before putting things on the screen. Touches then do nothing, but
-  the volume buttons still work. Hold the lock for a second to unlock. The Action button can
+  the volume buttons still work. Slide the lock down its track to unlock. The Action button can
   toggle it too: Settings → Action Button → Shortcut → Littlefoot → Touch Lock.
 
 ## How the numbers are worked out
@@ -42,10 +45,13 @@ calibrating.
 
 ## Orientation
 
-`GravityWatcher.swift` reads gravity from Core Motion, which needs no permission and isn't
+`MotionWatcher.swift` reads gravity from Core Motion, which needs no permission and isn't
 affected by rotation lock. The edge pointing down has to stay down for about a third of a second
 before zero moves to it. Everything is drawn in one "logical" frame, with zero at the bottom and
 readings growing upwards, then rotated onto the screen (`Orientation` in `Ruler.swift`).
+
+A knock is a sharp jolt (over 0.45 g) out of stillness. Two of them 0.1–0.6 s apart, then a moment
+of quiet, make a double knock. Each knock is logged with its size and direction, for tuning.
 
 ## Volume buttons
 

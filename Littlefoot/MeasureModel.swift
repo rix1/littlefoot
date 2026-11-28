@@ -76,6 +76,7 @@ final class MeasureModel {
 
     @ObservationIgnored private let selection = UISelectionFeedbackGenerator()
     @ObservationIgnored private let bump = UIImpactFeedbackGenerator(style: .rigid)
+    @ObservationIgnored private let notify = UINotificationFeedbackGenerator()
 
     private var bezelKey: String { "bezel.\(device.modelIdentifier)" }
 
@@ -100,12 +101,16 @@ final class MeasureModel {
             guide = Guide(reading: defaults.double(forKey: "previewGuide"))
         }
         if let names = defaults.string(forKey: "previewSaved") {
-            // `-previewSaved "Left foot:128.5,Right foot:131"`
+            // `-previewSaved "Left foot:128.5,Width:55:left"`, edge defaulting to the zero edge.
             saved = names.split(separator: ",").compactMap { item in
                 let parts = item.split(separator: ":")
-                guard parts.count == 2, let reading = Double(parts[1]) else { return nil }
-                return SavedMeasurement(name: String(parts[0]), reading: reading, date: .now, edge: down)
+                guard parts.count >= 2, let reading = Double(parts[1]) else { return nil }
+                let edge = parts.count > 2 ? PhoneEdge(rawValue: String(parts[2])) ?? down : down
+                return SavedMeasurement(name: String(parts[0]), reading: reading, date: .now, edge: edge)
             }
+        }
+        if defaults.bool(forKey: "previewLocked") {
+            touchLocked = true
         }
         if defaults.object(forKey: "previewCalibration") != nil {
             startCalibration()
@@ -119,6 +124,21 @@ final class MeasureModel {
     func gravityChanged(_ edge: PhoneEdge) {
         gravityDown = edge
         if guide == nil { down = edge }
+    }
+
+    /// Knocking an edge twice makes it zero, even with a guide out (which then goes away, since
+    /// it was measured from the old edge).
+    func edgeKnocked(_ edge: PhoneEdge) {
+        guard calibrationStep == nil else { return }
+        // Lying flat, this is the newest word on which edge is down.
+        gravityDown = edge
+        guard edge != down else {
+            bump.impactOccurred(intensity: 0.5)
+            return
+        }
+        down = edge
+        guide = nil
+        notify.notificationOccurred(.success)
     }
 
     // MARK: Volume buttons

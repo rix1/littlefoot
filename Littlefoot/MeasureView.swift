@@ -7,7 +7,7 @@ extension Color {
 struct MeasureView: View {
     @State private var model = MeasureModel.shared
     @State private var buttons = VolumeButtons()
-    @State private var gravity = GravityWatcher()
+    @State private var motion = MotionWatcher()
     @State private var showsSettings = false
     @State private var showsUnlockHint = false
     /// The reading being named, while the save prompt is up.
@@ -92,18 +92,19 @@ struct MeasureView: View {
         }
         .onAppear {
             buttons.onPress = { [model] press in model.volumePressed(press) }
-            gravity.onChange = { [model] edge in model.gravityChanged(edge) }
+            motion.onEdgeDown = { [model] edge in model.gravityChanged(edge) }
+            motion.onKnock = { [model] edge in model.edgeKnocked(edge) }
             UIApplication.shared.isIdleTimerDisabled = true
             buttons.start()
-            gravity.start()
+            motion.start()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 buttons.start()
-                gravity.start()
+                motion.start()
             } else {
                 buttons.stop()
-                gravity.stop()
+                motion.stop()
             }
         }
         .onChange(of: model.touchLocked) { _, locked in
@@ -136,7 +137,8 @@ private struct LogicalScreen: View {
                 .equatable()
 
             if model.calibrationStep == nil {
-                SavedLayer(saved: model.saved, ruler: ruler)
+                SavedLayer(saved: model.saved, bezel: model.bezel, pointsPerMM: ruler.pointsPerMM,
+                           orientation: orientation, screen: screen)
             }
 
             if let guide = model.guide {
@@ -161,55 +163,89 @@ private struct LogicalScreen: View {
                 .frame(maxHeight: .infinity, alignment: .top)
                 .transition(.opacity)
             } else {
-                LockBadge(locked: model.touchLocked, showsHint: showsUnlockHint) {
+                LockBadge(locked: model.touchLocked, showsHint: showsUnlockHint, orientation: orientation) {
                     model.setTouchLocked(true)
                 } unlock: {
                     model.setTouchLocked(false)
                 }
-                .position(x: ruler.size.width - 124, y: 72)
+                // Lock at (width - 44, 72), with its track hanging below.
+                .position(x: ruler.size.width - 124, y: 52 + LockBadge.height / 2)
             }
         }
     }
 }
 
-/// Tap to lock touches. Unlocking takes a one-second hold, so whatever rests on the screen
-/// can't do it by accident. A ring fills while holding.
+/// Tap to lock touches. To unlock, slide the lock down its track: something resting on the
+/// screen can't do that by accident, and the track stays visible beside your finger.
 private struct LockBadge: View {
     let locked: Bool
     let showsHint: Bool
+    let orientation: Orientation
     let lock: () -> Void
     let unlock: () -> Void
-    @State private var holding = false
+    /// How far the lock has been pulled down its track.
+    @State private var pull: CGFloat = 0
+
+    static let travel: CGFloat = 90
+    static let height: CGFloat = travel + 40
 
     var body: some View {
-        HStack(spacing: 10) {
+        let travel = Self.travel
+        let atEnd = pull >= travel
+        HStack(alignment: .top, spacing: 10) {
             if locked && showsHint {
-                Text("Hold to unlock")
+                Text("Slide down to unlock")
                     .font(.system(size: 13, weight: .medium, design: .rounded))
                     .foregroundStyle(.white.opacity(0.8))
+                    .frame(height: 40)
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
             }
-            Image(systemName: locked ? "lock.fill" : "lock.open")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(locked ? .black : .white.opacity(0.55))
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(locked ? Color.guide : .white.opacity(0.1)))
-                .overlay(
-                    Circle()
-                        .inset(by: 2)
-                        .trim(from: 0, to: holding ? 1 : 0)
-                        .stroke(.black.opacity(0.6), style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .animation(holding ? .linear(duration: 1) : .easeOut(duration: 0.15), value: holding)
-                )
-                .scaleEffect(locked && showsHint ? 1.12 : 1)
-                .contentShape(Circle().inset(by: -8))
-                .onTapGesture { if !locked { lock() } }
-                .onLongPressGesture(minimumDuration: 1, perform: { if locked { unlock() } },
-                                    onPressingChanged: { pressing in holding = locked && pressing })
+            ZStack(alignment: .top) {
+                if locked {
+                    Capsule()
+                        .fill(.white.opacity(0.08))
+                        .overlay(alignment: .top) {
+                            Capsule()
+                                .fill(Color.guide.opacity(0.25))
+                                .frame(height: 40 + pull)
+                        }
+                        .overlay(alignment: .bottom) {
+                            Image(systemName: "lock.open")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(atEnd ? Color.guide : .white.opacity(0.4))
+                                .frame(width: 40, height: 40)
+                        }
+                        .transition(.opacity)
+                }
+                Image(systemName: locked ? "lock.fill" : "lock.open")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(locked ? .black : .white.opacity(0.55))
+                    .frame(width: 40, height: 40)
+                    .background(Circle().fill(locked ? Color.guide : .white.opacity(0.1)))
+                    .scaleEffect(locked && showsHint ? 1.12 : 1)
+                    .contentShape(Circle().inset(by: -10))
+                    .offset(y: pull)
+                    .onTapGesture { if !locked { lock() } }
+                    .gesture(
+                        // Measured on the screen and turned into the logical frame, so "down"
+                        // follows the zero edge.
+                        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                            .onChanged { value in
+                                pull = min(max(0, orientation.logicalVector(value.translation).height), travel)
+                            }
+                            .onEnded { _ in
+                                if pull >= travel { unlock() }
+                                withAnimation(.snappy(duration: 0.25)) { pull = 0 }
+                            },
+                        including: locked ? .all : .none
+                    )
+            }
+            .frame(width: 40, height: Self.height, alignment: .top)
+            .sensoryFeedback(.impact(weight: .light), trigger: atEnd) { _, reached in reached }
         }
         .animation(.snappy(duration: 0.2), value: showsHint)
-        .frame(width: 200, alignment: .trailing)
+        .animation(.easeOut(duration: 0.2), value: locked)
+        .frame(width: 200, height: Self.height, alignment: .topTrailing)
     }
 }
 
@@ -278,31 +314,54 @@ private struct GuideLayer: View {
     }
 }
 
-/// Saved measurements, as dimmed dashed lines with their names. Labels alternate sides so
-/// lines close together don't print over each other.
+/// Saved measurements, as dimmed dashed lines where they were measured: from the edge each was
+/// saved from, whichever edge is zero now. One from a different side runs across the screen the
+/// other way. Labels alternate ends so lines close together don't print over each other.
 private struct SavedLayer: View {
     let saved: [SavedMeasurement]
-    let ruler: Ruler
+    let bezel: Bezel
+    let pointsPerMM: Double
+    let orientation: Orientation
+    let screen: CGSize
 
     var body: some View {
         Canvas { context, size in
-            for (index, item) in saved.enumerated() where ruler.readingRange.contains(item.reading) {
+            for (index, item) in saved.enumerated() {
+                // The line in the frame it was measured in, then onto this one.
+                let own = Orientation(down: item.edge)
+                let ruler = Ruler(pointsPerMM: pointsPerMM, size: own.logicalSize(screen), bezel: own.logicalBezel(bezel))
+                guard ruler.readingRange.contains(item.reading) else { continue }
                 let y = ruler.y(forMM: item.reading)
+                let a = orientation.logicalPoint(own.screenPoint(CGPoint(x: 0, y: y), screen: screen), screen: screen)
+                let b = orientation.logicalPoint(own.screenPoint(CGPoint(x: ruler.size.width, y: y), screen: screen), screen: screen)
+
                 var line = Path()
-                line.move(to: CGPoint(x: 0, y: y))
-                line.addLine(to: CGPoint(x: size.width, y: y))
+                line.move(to: a)
+                line.addLine(to: b)
                 context.stroke(line, with: .color(.white.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
 
                 let value = item.reading.formatted(.number.precision(.fractionLength(1)))
                 let label = Text("\(item.name)  \(value) mm")
                     .font(.system(size: 11, weight: .medium, design: .rounded))
                     .foregroundStyle(.white.opacity(0.6))
-                if index.isMultiple(of: 2) {
-                    // Keep clear of the lock badge in the top corner.
-                    let right = y < 110 ? size.width - 76 : size.width - 12
-                    context.draw(label, at: CGPoint(x: right, y: y - 3), anchor: .bottomTrailing)
+                let even = index.isMultiple(of: 2)
+
+                if abs(a.y - b.y) < 1 {
+                    // Across the screen.
+                    let ly = a.y
+                    if even {
+                        // Keep clear of the lock in the top corner.
+                        let right = ly < 72 + LockBadge.height ? size.width - 76 : size.width - 12
+                        context.draw(label, at: CGPoint(x: right, y: ly - 3), anchor: .bottomTrailing)
+                    } else {
+                        context.draw(label, at: CGPoint(x: 48, y: ly - 3), anchor: .bottomLeading)
+                    }
                 } else {
-                    context.draw(label, at: CGPoint(x: 48, y: y - 3), anchor: .bottomLeading)
+                    // Up the screen: label along the line, reading bottom to top.
+                    var layer = context
+                    layer.translateBy(x: a.x - 3, y: even ? size.height - 40 : size.height / 2)
+                    layer.rotate(by: .degrees(-90))
+                    layer.draw(label, at: .zero, anchor: .bottomLeading)
                 }
             }
         }
@@ -384,6 +443,7 @@ private struct Hint: View {
         VStack(spacing: 14) {
             row("arrow.down.to.line", "Measures up from the yellow edge")
             row("iphone.gen3", "Tip the phone to change which edge")
+            row("hand.tap", "With a guide out, knock an edge twice")
             row("plus.forwardslash.minus", "Volume buttons move the guide")
             row("hand.draw", "Drag to move it, double-tap to clear")
             row("lock", "Lock before putting things on it")
