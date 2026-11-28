@@ -8,6 +8,16 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    NavigationLink {
+                        ShoeFinderView(model: model)
+                    } label: {
+                        Label("Find shoes", systemImage: "shoe.2")
+                    }
+                } footer: {
+                    Text("Turns a measured foot into a shoe size and searches shops for it.")
+                }
+
                 if !model.saved.isEmpty {
                     Section {
                         ForEach($model.saved) { $item in
