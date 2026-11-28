@@ -5,7 +5,7 @@ import SwiftUI
 struct SavedMeasurementView: View {
     @Binding var item: SavedMeasurement
     let model: MeasureModel
-    @State private var season = Season.springAutumn
+    @State private var season = ShoeSearch.rememberedSeason
 
     var body: some View {
         let size = ShoeSize(footMM: item.reading, season: season)
@@ -66,9 +66,9 @@ struct SavedMeasurementView: View {
 
             Section {
                 NavigationLink {
-                    ShoeFinderView(model: model, preselected: item)
+                    ShoeFinderForFoot(item: item, season: season)
                 } label: {
-                    Label("Find shoes for this foot", systemImage: "shoe.2")
+                    Label("Find \(season.name.lowercased()) shoes for this foot", systemImage: "shoe.2")
                 }
             }
         }

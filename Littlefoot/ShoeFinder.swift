@@ -171,9 +171,17 @@ final class ShoeSearch {
         var name: String { self == .search ? "Search shops" : "Ask an agent" }
     }
 
-    init() {
+    /// The season picked last time.
+    static var rememberedSeason: Season {
+        UserDefaults.standard.string(forKey: "shoeSeason").flatMap(Season.init(rawValue:)) ?? .springAutumn
+    }
+
+    /// Starts with this foot and season when given; the season is only remembered once it's changed.
+    init(footMM: Double? = nil, footName: String = "", season: Season? = nil) {
         let defaults = UserDefaults.standard
-        season = defaults.string(forKey: "shoeSeason").flatMap(Season.init(rawValue:)) ?? .springAutumn
+        self.footMM = footMM
+        self.footName = footName
+        self.season = season ?? Self.rememberedSeason
         brands = Set(defaults.stringArray(forKey: "shoeBrands") ?? ["Vivobarefoot"])
         secondHand = defaults.bool(forKey: "shoeSecondHand")
         mode = defaults.string(forKey: "shoeMode").flatMap(Mode.init(rawValue:)) ?? .search
@@ -224,8 +232,6 @@ final class ShoeSearch {
 /// Shop for shoes from a measured foot: pick the foot, the season and brands, then search.
 struct ShoeFinderView: View {
     let model: MeasureModel
-    /// Starts from this foot instead of the longest one.
-    var preselected: SavedMeasurement?
     @State private var search = ShoeSearch()
 
     private struct Foot: Identifiable {
@@ -289,16 +295,26 @@ struct ShoeFinderView: View {
             }
         }
         .onAppear {
-            if search.footMM == nil, let preselected {
-                search.footMM = preselected.reading
-                search.footName = preselected.name
-            }
-            // Otherwise start from the longest foot.
+            // Start from the longest foot.
             if search.footMM == nil, let longest = feet.max(by: { $0.mm < $1.mm }) {
                 search.footMM = longest.mm
                 search.footName = longest.name
             }
         }
+    }
+}
+
+/// The wizard from one saved foot and a season already picked: starts at the brands.
+struct ShoeFinderForFoot: View {
+    @State private var search: ShoeSearch
+
+    init(item: SavedMeasurement, season: Season) {
+        _search = State(initialValue: ShoeSearch(footMM: item.reading, footName: item.name, season: season))
+    }
+
+    var body: some View {
+        BrandStep(search: search)
+            .onAppear { search.season = search.season } // remember it, as picking it in the wizard does
     }
 }
 
