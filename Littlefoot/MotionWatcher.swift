@@ -6,11 +6,9 @@ import Foundation
 /// Facing down: lying flat, nothing does, so the last edge is kept. Tip the phone towards the
 /// edge you want before putting it down.
 ///
-/// Knocks: turned so an edge points down and knocked on a table, gravity says which edge it is. Lying
-/// flat, the knock's own jolt does: Core Motion reports acceleration with the opposite sign to the
-/// movement (like gravity, which reads -1 towards the floor), so a tap on the bottom edge pushes
-/// the phone towards its top and reads as negative y, the same sign gravity has when the bottom
-/// edge is down.
+/// Knocks: held with an edge down and knocked twice on a table, gravity says which edge it is.
+/// Lying flat, knocks don't count: a finger tap goes into the table, and at 100 samples a second
+/// its sideways direction is lost in the noise (tested on an iPhone 17).
 @MainActor
 final class MotionWatcher {
     /// The edge facing down changed (after settling for a moment).
@@ -27,27 +25,28 @@ final class MotionWatcher {
     private var firstKnock: Spike?
     private var secondKnock: Spike?
     private var quietUntil: TimeInterval = 0
+    /// A knock rings on for a while after the spike; don't start a new one in that tail.
+    private var ringingUntil: TimeInterval = 0
+    private var clock: TimeInterval?
 
     private struct Spike {
         let start: TimeInterval
-        /// Direction of the first sample over the threshold: the knock itself, before it rings.
-        let x: Double
-        let y: Double
+        /// Average jolt just before it: low for a knock out of stillness.
+        let before: Double
         var peak: Double
-        /// Which edge gravity says is down, if one clearly is.
-        let gravityEdge: PhoneEdge?
-
-        var joltEdge: PhoneEdge {
-            abs(y) >= abs(x) ? (y < 0 ? .bottom : .top) : (x < 0 ? .left : .right)
-        }
+        /// The edge held down when it started.
+        let edge: PhoneEdge
     }
 
     // Tuning. Samples come at 100 Hz.
-    private let threshold = 0.45      // g, for a sample to start a spike
-    private let stillness = 0.12      // g, average of the samples before it
-    private let spikeLength = 0.07    // s, ringing after a knock that belongs to it
-    private let knockGap = 0.1...0.6  // s, between the two knocks
-    private let settle = 0.3          // s, of no more spikes after the second knock
+    // In a test, knocks peaked at 0.4–1 g, with some second knocks nearer 0.3 g.
+    private let firstThreshold = 0.35   // g
+    private let secondThreshold = 0.25  // g, softer: the first knock already showed intent
+    private let stillness = 0.2         // g, average before the first knock
+    private let spikeLength = 0.07      // s, a knock's own samples
+    private let ringing = 0.06          // s, after the spike, where nothing new starts
+    private let knockGap = 0.1...0.8    // s, between the starts of the two knocks
+    private let settle = 0.3          // s, of no more knocks after the second
 
     func start() {
         guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }
@@ -69,6 +68,7 @@ final class MotionWatcher {
 
     private func sample(_ data: CMDeviceMotion) {
         let t = data.timestamp
+        if clock == nil { clock = t }
         let g = data.gravity
         let a = data.userAcceleration
         trackEdgeDown(Self.edgeFacingDown(x: g.x, y: g.y, steepness: 0.26), at: t)
@@ -76,28 +76,28 @@ final class MotionWatcher {
         let gravityEdge = Self.edgeFacingDown(x: g.x, y: g.y, steepness: 0.5)
 
         let jolt = (a.x * a.x + a.y * a.y + a.z * a.z).squareRoot()
-        defer {
-            recent.append(jolt)
-            if recent.count > 8 { recent.removeFirst() }
-        }
+        let before = recent.isEmpty ? 0 : recent.reduce(0, +) / Double(recent.count)
+        recent.append(jolt)
+        if recent.count > 8 { recent.removeFirst() }
 
         if var current = spike {
             current.peak = max(current.peak, jolt)
             if t - current.start > spikeLength {
                 spike = nil
-                knock(current)
+                ringingUntil = t + ringing
+                knock(current, at: t)
             } else {
                 spike = current
             }
-        } else if jolt > threshold, t > quietUntil {
-            let before = recent.isEmpty ? 0 : recent.reduce(0, +) / Double(recent.count)
-            if before < stillness {
-                spike = Spike(start: t, x: a.x, y: a.y, peak: jolt, gravityEdge: gravityEdge)
-            } else if firstKnock != nil {
-                // Shaking, not knocking.
-                log(String(format: "jolt %.2f g after movement, starting over", jolt))
-                firstKnock = nil
-                secondKnock = nil
+        } else if t > quietUntil, t > ringingUntil, let gravityEdge {
+            // The first knock has to come out of stillness (not shaking or handling); the second
+            // can land while the phone still rings from the first, on the same edge.
+            if let first = firstKnock {
+                if jolt > secondThreshold, gravityEdge == first.edge {
+                    spike = Spike(start: t, before: before, peak: jolt, edge: gravityEdge)
+                }
+            } else if jolt > firstThreshold, before < stillness {
+                spike = Spike(start: t, before: before, peak: jolt, edge: gravityEdge)
             }
         }
 
@@ -105,21 +105,24 @@ final class MotionWatcher {
             secondKnock = nil
             if let first = firstKnock {
                 firstKnock = nil
-                let edge = first.gravityEdge ?? first.joltEdge
-                log("double knock → \(edge) (gravity \(first.gravityEdge.map { "\($0)" } ?? "flat"), jolt \(first.joltEdge)/\(second.joltEdge))")
+                log("double knock → \(first.edge)", at: t)
                 quietUntil = t + 0.8
-                onKnock?(edge)
+                onKnock?(first.edge)
             }
+        }
+        // A lone knock that never got a partner.
+        if let first = firstKnock, secondKnock == nil, t - first.start > knockGap.upperBound {
+            firstKnock = nil
         }
     }
 
-    private func knock(_ spike: Spike) {
-        log(String(format: "knock %.2f g, x %.2f y %.2f → jolt says %@, gravity says %@",
-                   spike.peak, spike.x, spike.y, "\(spike.joltEdge)",
-                   spike.gravityEdge.map { "\($0)" } ?? "flat"))
+    private func knock(_ spike: Spike, at t: TimeInterval) {
+        let gap = firstKnock.map { spike.start - $0.start }
+        log(String(format: "knock %.2f g (before %.2f) on %@%@",
+                   spike.peak, spike.before, "\(spike.edge)",
+                   gap.map { String(format: ", %.2f s after the last", $0) } ?? ""), at: t)
         if secondKnock != nil {
-            // A third knock: not a double knock.
-            log("third knock, starting over")
+            log("third knock, starting over", at: t)
             firstKnock = nil
             secondKnock = nil
             return
@@ -158,7 +161,7 @@ final class MotionWatcher {
         return nil
     }
 
-    private func log(_ message: String) {
-        print("[knock] \(message)")
+    private func log(_ message: String, at t: TimeInterval) {
+        print(String(format: "[knock] %7.2f ", t - (clock ?? t)) + message)
     }
 }

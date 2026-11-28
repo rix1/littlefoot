@@ -443,7 +443,7 @@ private struct Hint: View {
         VStack(spacing: 14) {
             row("arrow.down.to.line", "Measures up from the yellow edge")
             row("iphone.gen3", "Tip the phone to change which edge")
-            row("hand.tap", "With a guide out, knock an edge twice")
+            row("hand.tap", "Guide out? Knock the lower edge twice")
             row("plus.forwardslash.minus", "Volume buttons move the guide")
             row("hand.draw", "Drag to move it, double-tap to clear")
             row("lock", "Lock before putting things on it")

@@ -11,9 +11,8 @@ guide to the other end.
   reading are always upright, including upside down and sideways. Lying flat, the phone keeps the
   last edge, so tip it towards the edge you want before you put it down. While a guide is out,
   zero stays put, so you can pick the phone up to read it.
-- **Knock an edge twice** to make it zero, even with a guide out (the guide goes away). Hold the
-  phone with that edge down and knock it on the table, or tap the edge twice while the phone lies
-  flat.
+- **Knock an edge twice** to make it zero, even with a guide out (the guide goes away): hold the
+  phone with that edge down and knock it twice on the table. Lying flat, knocks don't count.
 - **Volume up** pulls a guide out from the zero edge and moves it away. **Volume down** brings it
   back. A press moves 0.5 mm, snapping to the next half millimetre, and holding the button speeds
   up to 1, 2 and then 5 mm steps. Push the guide back into the zero edge and it goes away.
@@ -50,8 +49,10 @@ affected by rotation lock. The edge pointing down has to stay down for about a t
 before zero moves to it. Everything is drawn in one "logical" frame, with zero at the bottom and
 readings growing upwards, then rotated onto the screen (`Orientation` in `Ruler.swift`).
 
-A knock is a sharp jolt (over 0.45 g) out of stillness. Two of them 0.1–0.6 s apart, then a moment
-of quiet, make a double knock. Each knock is logged with its size and direction, for tuning.
+A double knock is a sharp jolt over 0.35 g out of stillness, then a second over 0.25 g 0.1–0.8 s
+later, on the same edge, then a moment of quiet. Both have to happen with an edge clearly down
+(tipped at least 30°), and gravity names the edge. Knocks with the phone flat aren't counted: a
+test showed a finger tap's sideways direction is lost in the noise at Core Motion's 100 Hz.
 
 ## Volume buttons
 
