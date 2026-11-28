@@ -26,10 +26,8 @@ final class VolumeButtons {
     /// If the reset to neutral never shows up, stop waiting for it after this long.
     private let settleTimeout: TimeInterval = 0.4
     private let neutral: Float = 0.5
-    private let clock = Date()
 
     func attach(_ slider: UISlider) {
-        log("found the volume slider")
         self.slider = slider
         if isRunning { recenter() }
     }
@@ -68,17 +66,14 @@ final class VolumeButtons {
         if let since = pressSettling, now.timeIntervalSince(since) < settleTimeout {
             if abs(new - neutral) < 0.01 {
                 pressSettling = nil
-                log("reset landed")
             } else {
                 // The rest of the same press, still animating away from neutral.
-                log("same press \(old) → \(new)")
                 recenter()
             }
             return
         }
         guard new != old else { return }
         let press: Press = new > old ? .up : .down
-        log("\(press) \(old) → \(new)")
         onPress?(press)
         pressSettling = now
         recenter()
@@ -86,17 +81,10 @@ final class VolumeButtons {
 
     private func recenter() {
         guard abs(session.outputVolume - neutral) > 0.01 else { return }
-        guard let slider else {
-            log("no volume slider yet, can't reset")
-            return
-        }
+        guard let slider else { return }
         // The change this causes must not count as a press either.
         if pressSettling == nil { pressSettling = Date() }
         slider.value = neutral
-    }
-
-    private func log(_ message: String) {
-        print(String(format: "[volume] %7.3f ", Date().timeIntervalSince(clock)) + message)
     }
 }
 
