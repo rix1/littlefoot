@@ -17,6 +17,9 @@ guide to the other end.
 - **Drag** anywhere to move the guide by as much as your finger moves. With no guide, a drag
   makes one under your finger.
 - **Double-tap** clears the guide. **Touch and hold** opens settings.
+- **Save** (the bookmark beside the reading) names the measurement and keeps it on the ruler as a
+  dimmed dashed line, measured from whichever edge is zero. Saved lines can only be renamed or
+  deleted in settings.
 - **Lock** (top corner): tap it before putting things on the screen. Touches then do nothing, but
   the volume buttons still work. Hold the lock for a second to unlock. The Action button can
   toggle it too: Settings → Action Button → Shortcut → Littlefoot → Touch Lock.
@@ -49,6 +52,8 @@ readings growing upwards, then rotated onto the screen (`Orientation` in `Ruler.
 iOS only lets camera apps read the volume buttons directly. Littlefoot uses the old workaround
 instead (`VolumeButtons.swift`): it watches the audio session's output volume, and after each press
 sets the volume back to 50% through a hidden `MPVolumeView`, which also keeps the volume HUD away.
+One press arrives as several volume changes, so only the first change until the volume is back at
+50% counts.
 Your volume is put back when you leave the app. The session is ambient and mixes with other audio,
 so music keeps playing. While Littlefoot is open, the buttons don't change the volume.
 
@@ -62,4 +67,5 @@ For simulator screenshots, debug builds accept a starting guide:
 ```sh
 xcrun simctl launch booted com.rix1.littlefoot -previewDown left -previewGuide 40
 xcrun simctl launch booted com.rix1.littlefoot -previewCalibration 2
+xcrun simctl launch booted com.rix1.littlefoot -previewSaved "Left foot:128.5,Right foot:131"
 ```

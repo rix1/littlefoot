@@ -10,6 +10,9 @@ struct MeasureView: View {
     @State private var gravity = GravityWatcher()
     @State private var showsSettings = false
     @State private var showsUnlockHint = false
+    /// The reading being named, while the save prompt is up.
+    @State private var savingReading: Double?
+    @State private var savingName = ""
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -27,7 +30,10 @@ struct MeasureView: View {
                     model: model,
                     screen: geo.size,
                     showsUnlockHint: showsUnlockHint
-                )
+                ) { reading in
+                    savingName = ""
+                    savingReading = reading
+                }
                 .frame(width: logical.width, height: logical.height)
                 .rotationEffect(.degrees(orientation.degrees))
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -63,6 +69,20 @@ struct MeasureView: View {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .defersSystemGestures(on: .all)
+        .alert("Save measurement", isPresented: Binding(
+            get: { savingReading != nil },
+            set: { if !$0 { savingReading = nil } }
+        )) {
+            TextField("Name, like Left foot", text: $savingName)
+            Button("Save") {
+                if let savingReading { model.saveMeasurement(name: savingName, reading: savingReading) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let savingReading {
+                Text("\(savingReading.formatted(.number.precision(.fractionLength(1)))) mm stays on the ruler as a dimmed line. Change or delete it in settings.")
+            }
+        }
         .sheet(isPresented: $showsSettings) {
             SettingsSheet(model: model) {
                 showsSettings = false
@@ -103,6 +123,7 @@ private struct LogicalScreen: View {
     /// Physical screen size, for keeping things clear of the Dynamic Island.
     let screen: CGSize
     let showsUnlockHint: Bool
+    let onSave: (Double) -> Void
 
     var body: some View {
         let ruler = model.ruler
@@ -114,8 +135,14 @@ private struct LogicalScreen: View {
             GridLayer(ruler: ruler)
                 .equatable()
 
+            if model.calibrationStep == nil {
+                SavedLayer(saved: model.saved, ruler: ruler)
+            }
+
             if let guide = model.guide {
-                GuideLayer(guide: guide, ruler: ruler, orientation: orientation, screen: screen)
+                let canSave = !model.touchLocked && model.calibrationStep == nil
+                GuideLayer(guide: guide, ruler: ruler, orientation: orientation, screen: screen,
+                           onSave: canSave ? { onSave(guide.reading) } : nil)
             } else {
                 Hint()
                     .transition(.opacity)
@@ -192,16 +219,14 @@ private struct GuideLayer: View {
     let ruler: Ruler
     let orientation: Orientation
     let screen: CGSize
+    /// Shows a save button beside the reading.
+    let onSave: (() -> Void)?
 
     var body: some View {
         let size = ruler.size
         let y = ruler.y(forMM: guide.reading)
         let measured = CGRect(x: 0, y: y, width: size.width, height: size.height - y)
-
-        // The reading sits above the line, or below it near the top of the screen.
-        let gap: CGFloat = 30
-        let pillY = y > gap + 30 ? y - gap : y + gap
-        let pillX = readoutX(y: pillY)
+        let readout = readoutPosition(lineY: y)
 
         ZStack {
             Canvas { context, _ in
@@ -209,24 +234,79 @@ private struct GuideLayer: View {
                 context.fill(Path(CGRect(x: 0, y: y - 2, width: size.width, height: 4)), with: .color(.guide.opacity(0.18)))
                 context.fill(Path(CGRect(x: 0, y: y - 0.5, width: size.width, height: 1)), with: .color(.guide))
             }
+            .allowsHitTesting(false)
 
-            Readout(reading: guide.reading)
-                .position(x: pillX, y: pillY)
+            HStack(spacing: 8) {
+                Readout(reading: guide.reading)
+                    .allowsHitTesting(false)
+                if let onSave {
+                    Button(action: onSave) {
+                        Image(systemName: "bookmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color.guide)
+                            .frame(width: 34, height: 34)
+                            .background(Circle().fill(.black.opacity(0.7)))
+                            .overlay(Circle().stroke(Color.guide.opacity(0.6), lineWidth: 1))
+                            .contentShape(Circle().inset(by: -6))
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.opacity)
+                }
+            }
+            .position(readout)
         }
-        .allowsHitTesting(false)
     }
 
-    /// Centred, unless that puts the reading under the Dynamic Island (or notch) at the top
-    /// middle of the physical screen; then slid along the line to clear it.
-    private func readoutX(y: CGFloat) -> CGFloat {
+    /// Above the line and centred if that's clear of the Dynamic Island (or notch) at the top
+    /// middle of the physical screen. Otherwise below the line, then off to either side.
+    private func readoutPosition(lineY y: CGFloat) -> CGPoint {
+        let gap: CGFloat = 30
+        let w = ruler.size.width
         let island = CGRect(x: screen.width / 2 - 70, y: 0, width: 140, height: 56)
-        let half = orientation.isSideways ? CGSize(width: 20, height: 62) : CGSize(width: 62, height: 20)
-        let candidates = [ruler.size.width / 2, 80, ruler.size.width - 80]
-        return candidates.first { x in
-            let p = orientation.screenPoint(CGPoint(x: x, y: y), screen: screen)
-            let box = CGRect(x: p.x - half.width, y: p.y - half.height, width: half.width * 2, height: half.height * 2)
-            return !box.intersects(island)
-        } ?? candidates[0]
+        let halfWidth: CGFloat = onSave == nil ? 62 : 85
+        let half = orientation.isSideways ? CGSize(width: 20, height: halfWidth) : CGSize(width: halfWidth, height: 20)
+        let above = y - gap, below = y + gap
+        // Further off the line is a last resort, for when the Island leaves no room beside it.
+        let ys = [above, below, y + gap + 50, y - gap - 50].filter { $0 > 24 && $0 < ruler.size.height - 24 }
+        let candidates = ys.map { CGPoint(x: w / 2, y: $0) }
+            + ys.flatMap { [CGPoint(x: halfWidth + 12, y: $0), CGPoint(x: w - halfWidth - 12, y: $0)] }
+        return candidates.first { c in
+            let p = orientation.screenPoint(c, screen: screen)
+            return !CGRect(x: p.x - half.width, y: p.y - half.height, width: half.width * 2, height: half.height * 2)
+                .intersects(island)
+        } ?? CGPoint(x: w / 2, y: ys.first ?? below)
+    }
+}
+
+/// Saved measurements, as dimmed dashed lines with their names. Labels alternate sides so
+/// lines close together don't print over each other.
+private struct SavedLayer: View {
+    let saved: [SavedMeasurement]
+    let ruler: Ruler
+
+    var body: some View {
+        Canvas { context, size in
+            for (index, item) in saved.enumerated() where ruler.readingRange.contains(item.reading) {
+                let y = ruler.y(forMM: item.reading)
+                var line = Path()
+                line.move(to: CGPoint(x: 0, y: y))
+                line.addLine(to: CGPoint(x: size.width, y: y))
+                context.stroke(line, with: .color(.white.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [6, 4]))
+
+                let value = item.reading.formatted(.number.precision(.fractionLength(1)))
+                let label = Text("\(item.name)  \(value) mm")
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.6))
+                if index.isMultiple(of: 2) {
+                    // Keep clear of the lock badge in the top corner.
+                    let right = y < 110 ? size.width - 76 : size.width - 12
+                    context.draw(label, at: CGPoint(x: right, y: y - 3), anchor: .bottomTrailing)
+                } else {
+                    context.draw(label, at: CGPoint(x: 48, y: y - 3), anchor: .bottomLeading)
+                }
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 

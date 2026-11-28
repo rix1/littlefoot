@@ -20,9 +20,13 @@ final class VolumeButtons {
     private weak var slider: UISlider?
     private var isRunning = false
     private var originalVolume: Float?
-    /// The value we last set ourselves, so the change it causes isn't taken for a press.
-    private var pendingTarget: Float?
+    /// Set when a press is taken, until the volume is back at neutral. One press arrives as
+    /// several volume changes (0.5 → 0.45 → 0.4), and only the first counts.
+    private var pressSettling: Date?
+    /// If the reset to neutral never shows up, stop waiting for it after this long.
+    private let settleTimeout: TimeInterval = 0.4
     private let neutral: Float = 0.5
+    private let clock = Date()
 
     func attach(_ slider: UISlider) {
         log("found the volume slider")
@@ -53,24 +57,30 @@ final class VolumeButtons {
         guard isRunning else { return }
         isRunning = false
         observation = nil
-        pendingTarget = nil
+        pressSettling = nil
         if let originalVolume { slider?.value = originalVolume }
         originalVolume = nil
     }
 
     private func volumeChanged(from old: Float, to new: Float) {
         guard isRunning else { return }
-        if let target = pendingTarget, abs(new - target) < 0.01 {
-            pendingTarget = nil
-            log("reset landed at \(new)")
+        let now = Date()
+        if let since = pressSettling, now.timeIntervalSince(since) < settleTimeout {
+            if abs(new - neutral) < 0.01 {
+                pressSettling = nil
+                log("reset landed")
+            } else {
+                // The rest of the same press, still animating away from neutral.
+                log("same press \(old) → \(new)")
+                recenter()
+            }
             return
         }
-        log("volume \(old) → \(new)")
-        if new > old {
-            onPress?(.up)
-        } else if new < old {
-            onPress?(.down)
-        }
+        guard new != old else { return }
+        let press: Press = new > old ? .up : .down
+        log("\(press) \(old) → \(new)")
+        onPress?(press)
+        pressSettling = now
         recenter()
     }
 
@@ -80,12 +90,13 @@ final class VolumeButtons {
             log("no volume slider yet, can't reset")
             return
         }
-        pendingTarget = neutral
+        // The change this causes must not count as a press either.
+        if pressSettling == nil { pressSettling = Date() }
         slider.value = neutral
     }
 
     private func log(_ message: String) {
-        print("[volume] \(message)")
+        print(String(format: "[volume] %7.3f ", Date().timeIntervalSince(clock)) + message)
     }
 }
 

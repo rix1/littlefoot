@@ -15,6 +15,16 @@ struct CalibrationStep: Equatable {
     ]
 }
 
+/// A reading kept on the ruler as a dimmed line. Changed or removed only in settings.
+struct SavedMeasurement: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var reading: Double
+    var date: Date
+    /// The edge it was measured from.
+    var edge: PhoneEdge
+}
+
 @MainActor
 @Observable
 final class MeasureModel {
@@ -26,6 +36,9 @@ final class MeasureModel {
         didSet { saveBezel() }
     }
     var guide: Guide?
+    var saved: [SavedMeasurement] {
+        didSet { save(saved, key: "savedMeasurements") }
+    }
     /// While locked, touches do nothing, so things can rest on the screen. Volume buttons still work.
     private(set) var touchLocked = false
     /// Physical screen size in points.
@@ -69,11 +82,13 @@ final class MeasureModel {
     init(device: DeviceGeometry = .current()) {
         self.device = device
         if let data = UserDefaults.standard.data(forKey: "bezel.\(device.modelIdentifier)"),
-           let saved = try? JSONDecoder().decode(Bezel.self, from: data) {
-            bezel = saved
+           let savedBezel = try? JSONDecoder().decode(Bezel.self, from: data) {
+            bezel = savedBezel
         } else {
             bezel = device.defaultBezel
         }
+        saved = UserDefaults.standard.data(forKey: "savedMeasurements")
+            .flatMap { try? JSONDecoder().decode([SavedMeasurement].self, from: $0) } ?? []
         #if DEBUG
         // For screenshots: launch with `-previewDown left -previewGuide 40` or `-previewCalibration 2`.
         let defaults = UserDefaults.standard
@@ -83,6 +98,14 @@ final class MeasureModel {
         }
         if defaults.object(forKey: "previewGuide") != nil {
             guide = Guide(reading: defaults.double(forKey: "previewGuide"))
+        }
+        if let names = defaults.string(forKey: "previewSaved") {
+            // `-previewSaved "Left foot:128.5,Right foot:131"`
+            saved = names.split(separator: ",").compactMap { item in
+                let parts = item.split(separator: ":")
+                guard parts.count == 2, let reading = Double(parts[1]) else { return nil }
+                return SavedMeasurement(name: String(parts[0]), reading: reading, date: .now, edge: down)
+            }
         }
         if defaults.object(forKey: "previewCalibration") != nil {
             startCalibration()
@@ -197,6 +220,19 @@ final class MeasureModel {
         bump.impactOccurred(intensity: 0.6)
     }
 
+    // MARK: Saved measurements
+
+    func saveMeasurement(name: String, reading: Double) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        saved.append(SavedMeasurement(
+            name: trimmed.isEmpty ? "Measurement \(saved.count + 1)" : trimmed,
+            reading: reading,
+            date: .now,
+            edge: down
+        ))
+        bump.impactOccurred(intensity: 0.7)
+    }
+
     // MARK: Touch lock
 
     func setTouchLocked(_ locked: Bool) {
@@ -251,8 +287,12 @@ final class MeasureModel {
     }
 
     private func saveBezel() {
-        if let data = try? JSONEncoder().encode(bezel) {
-            UserDefaults.standard.set(data, forKey: bezelKey)
+        save(bezel, key: bezelKey)
+    }
+
+    private func save(_ value: some Encodable, key: String) {
+        if let data = try? JSONEncoder().encode(value) {
+            UserDefaults.standard.set(data, forKey: key)
         }
     }
 }

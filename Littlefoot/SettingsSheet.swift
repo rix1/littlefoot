@@ -8,6 +8,29 @@ struct SettingsSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !model.saved.isEmpty {
+                    Section {
+                        ForEach($model.saved) { $item in
+                            HStack {
+                                TextField("Name", text: $item.name)
+                                Spacer()
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(format(item.reading, digits: 1))
+                                        .monospacedDigit()
+                                    Text("\(item.date.formatted(.dateTime.day().month().year())) · from \(item.edge.name.lowercased())")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .onDelete { model.saved.remove(atOffsets: $0) }
+                    } header: {
+                        Text("Saved measurements")
+                    } footer: {
+                        Text("Shown as dimmed lines on the ruler. Tap a name to change it, swipe to delete.")
+                    }
+                }
+
                 Section {
                     Button("Calibrate with a bank card", action: startCalibration)
                 } header: {
@@ -57,7 +80,7 @@ struct SettingsSheet: View {
         }
     }
 
-    private func format(_ mm: Double) -> String {
-        mm.formatted(.number.precision(.fractionLength(2))) + " mm"
+    private func format(_ mm: Double, digits: Int = 2) -> String {
+        mm.formatted(.number.precision(.fractionLength(digits))) + " mm"
     }
 }
