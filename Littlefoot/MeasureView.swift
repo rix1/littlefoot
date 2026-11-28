@@ -13,6 +13,8 @@ struct MeasureView: View {
     /// The reading being named, while the save prompt is up.
     @State private var savingReading: Double?
     @State private var savingName = ""
+    @AppStorage("hasSeenOnboarding") private var hasSeenOnboarding = false
+    @State private var showsOnboarding = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -89,10 +91,20 @@ struct MeasureView: View {
             SettingsSheet(model: model) {
                 showsSettings = false
                 model.startCalibration()
+            } showOnboarding: {
+                showsSettings = false
+                showsOnboarding = true
             }
             .presentationDetents([.large])
         }
+        .fullScreenCover(isPresented: $showsOnboarding) {
+            OnboardingView(pointsPerMM: model.device.pointsPerMM, bezel: model.bezel) {
+                hasSeenOnboarding = true
+                showsOnboarding = false
+            }
+        }
         .onAppear {
+            if !hasSeenOnboarding { showsOnboarding = true }
             buttons.onPress = { [model] press in model.volumePressed(press) }
             gravity.onChange = { [model] edge in model.gravityChanged(edge) }
             UIApplication.shared.isIdleTimerDisabled = true

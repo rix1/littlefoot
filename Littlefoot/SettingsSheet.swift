@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsSheet: View {
     @Bindable var model: MeasureModel
     let startCalibration: () -> Void
+    let showOnboarding: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -69,6 +70,10 @@ struct SettingsSheet: View {
                     Text("Phone edge to screen")
                 } footer: {
                     Text("Readings start at the outside of the phone, so these gaps are added to every measurement.")
+                }
+
+                Section {
+                    Button("Show onboarding", action: showOnboarding)
                 }
 
                 Section {

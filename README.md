@@ -13,6 +13,9 @@ guide to the other end.
 
 ## Using it
 
+The first launch plays a short walkthrough (draw a foot, raise the line to the toe, save it, open
+settings). Settings → *Show onboarding* plays it again.
+
 - **Zero is the edge facing down.** It's marked in yellow, and the screen turns so labels and the
   reading are always upright, including upside down and sideways. Lying flat, the phone keeps the
   last edge, so tip it towards the edge you want before you put it down. While a guide is out,
