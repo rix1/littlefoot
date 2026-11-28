@@ -5,6 +5,12 @@ Every reading is measured from the **outside edge of the phone**, not the edge o
 the phone next to what you're measuring, line one end up with the phone's lowest edge, and move the
 guide to the other end.
 
+<p align="center">
+  <img src="docs/measure.png" width="300" alt="A guide reading 86.0 mm, with a saved Left foot line above it">
+  &nbsp;&nbsp;
+  <img src="docs/settings.png" width="300" alt="Settings: saved measurements, calibration and the phone edge offsets">
+</p>
+
 ## Using it
 
 - **Zero is the edge facing down.** It's marked in yellow, and the screen turns so labels and the
@@ -70,3 +76,14 @@ xcrun simctl launch booted com.rix1.littlefoot -previewDown left -previewGuide 4
 xcrun simctl launch booted com.rix1.littlefoot -previewCalibration 2
 xcrun simctl launch booted com.rix1.littlefoot -previewSaved "Left foot:128.5,Right foot:131"
 ```
+
+The screenshots above come from a phone, framed with `scripts/frame.sh`:
+
+```sh
+xcrun devicectl device capture screenshot --device <udid> --destination shot.png
+scripts/frame.sh shot.png docs/measure.png
+```
+
+## License
+
+MIT
