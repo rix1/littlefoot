@@ -11,6 +11,10 @@ guide to the other end.
   <img src="docs/settings.png" width="300" alt="Settings: saved measurements, calibration and the phone edge offsets">
 </p>
 
+The onboarding, which plays on first launch:
+
+https://github.com/user-attachments/assets/79232c23-bfe1-4f30-aaf7-9e33f4f314f0
+
 ## Using it
 
 The first launch plays a short walkthrough (draw a foot, raise the line to the toe, save it, open
@@ -85,11 +89,16 @@ xcrun simctl launch booted com.rix1.littlefoot -previewCalibration 2
 xcrun simctl launch booted com.rix1.littlefoot -previewSaved "Left foot:128.5,Right foot:131"
 ```
 
-The screenshots above come from a phone, framed with `scripts/frame.sh`:
+The screenshots above come from a phone, framed with `scripts/frame.sh`. The onboarding video is a
+simulator recording framed with `scripts/frame-video.sh` (kept in `docs/onboarding.mp4`). GitHub only
+plays videos uploaded to it, so the README links the uploaded copy.
 
 ```sh
 xcrun devicectl device capture screenshot --device <udid> --destination shot.png
 scripts/frame.sh shot.png docs/measure.png
+
+xcrun simctl io booted recordVideo --codec h264 recording.mov   # Ctrl-C to stop
+scripts/frame-video.sh recording.mov docs/onboarding.mp4 4.6    # skip the first 4.6 s
 ```
 
 ## License
