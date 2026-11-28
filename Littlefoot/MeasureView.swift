@@ -7,7 +7,7 @@ extension Color {
 struct MeasureView: View {
     @State private var model = MeasureModel.shared
     @State private var buttons = VolumeButtons()
-    @State private var motion = MotionWatcher()
+    @State private var gravity = GravityWatcher()
     @State private var showsSettings = false
     @State private var showsUnlockHint = false
     /// The reading being named, while the save prompt is up.
@@ -92,19 +92,18 @@ struct MeasureView: View {
         }
         .onAppear {
             buttons.onPress = { [model] press in model.volumePressed(press) }
-            motion.onEdgeDown = { [model] edge in model.gravityChanged(edge) }
-            motion.onKnock = { [model] edge in model.edgeKnocked(edge) }
+            gravity.onChange = { [model] edge in model.gravityChanged(edge) }
             UIApplication.shared.isIdleTimerDisabled = true
             buttons.start()
-            motion.start()
+            gravity.start()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 buttons.start()
-                motion.start()
+                gravity.start()
             } else {
                 buttons.stop()
-                motion.stop()
+                gravity.stop()
             }
         }
         .onChange(of: model.touchLocked) { _, locked in
@@ -442,8 +441,7 @@ private struct Hint: View {
     var body: some View {
         VStack(spacing: 14) {
             row("arrow.down.to.line", "Measures up from the yellow edge")
-            row("iphone.gen3", "Tip the phone to change which edge")
-            row("hand.tap", "Guide out? Knock the lower edge twice")
+            row("iphone.gen3", "No guide out? Tip to change it")
             row("plus.forwardslash.minus", "Volume buttons move the guide")
             row("hand.draw", "Drag to move it, double-tap to clear")
             row("lock", "Lock before putting things on it")

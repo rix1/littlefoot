@@ -76,7 +76,6 @@ final class MeasureModel {
 
     @ObservationIgnored private let selection = UISelectionFeedbackGenerator()
     @ObservationIgnored private let bump = UIImpactFeedbackGenerator(style: .rigid)
-    @ObservationIgnored private let notify = UINotificationFeedbackGenerator()
 
     private var bezelKey: String { "bezel.\(device.modelIdentifier)" }
 
@@ -126,20 +125,6 @@ final class MeasureModel {
         if guide == nil { down = edge }
     }
 
-    /// Knocking an edge twice makes it zero, even with a guide out (which then goes away, since
-    /// it was measured from the old edge).
-    func edgeKnocked(_ edge: PhoneEdge) {
-        guard calibrationStep == nil else { return }
-        // Lying flat, this is the newest word on which edge is down.
-        gravityDown = edge
-        guard edge != down else {
-            bump.impactOccurred(intensity: 0.5)
-            return
-        }
-        down = edge
-        guide = nil
-        notify.notificationOccurred(.success)
-    }
 
     // MARK: Volume buttons
 
