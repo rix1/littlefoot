@@ -122,11 +122,20 @@ final class MeasureModel {
             return
         }
 
-        let step: Double = switch streak {
-        case ..<4: 0.5
-        case ..<10: 1
-        case ..<18: 2
-        default: 5
+        // Calibrating needs to land on 85.60 or 53.98, so it steps finely and speeds up less.
+        let step: Double = if calibrationStep != nil {
+            switch streak {
+            case ..<10: 0.1
+            case ..<25: 0.5
+            default: 1
+            }
+        } else {
+            switch streak {
+            case ..<4: 0.5
+            case ..<10: 1
+            case ..<18: 2
+            default: 5
+            }
         }
         let next = ruler.clamp(Ruler.step(guide.reading, by: step, direction: direction))
         if next == guide.reading {

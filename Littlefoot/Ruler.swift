@@ -163,6 +163,7 @@ struct Ruler: Equatable {
         let q = value / step
         let epsilon = 1e-6
         let next = direction > 0 ? (q + epsilon).rounded(.down) + 1 : (q - epsilon).rounded(.up) - 1
-        return next * step
+        // Round away float noise, so 0.1 steps read 85.6 rather than 85.600000000001.
+        return (next * step * 1e6).rounded() / 1e6
     }
 }

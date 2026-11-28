@@ -16,10 +16,9 @@ struct MeasureView: View {
         GeometryReader { geo in
             let orientation = model.orientation
             let logical = orientation.logicalSize(geo.size)
-            // While locked, only the lock badge (a subview) takes touches. Calibrating keeps
-            // dragging but not clearing or settings.
-            let drag: GestureMask = model.touchLocked ? .subviews : .all
-            let others: GestureMask = model.touchLocked || model.calibrationStep != nil ? .subviews : .all
+            // While locked, only the lock badge (a subview) takes touches. While calibrating, only
+            // the panel's buttons do: a card lies on the screen and the volume buttons move the line.
+            let gestures: GestureMask = model.touchLocked || model.calibrationStep != nil ? .subviews : .all
 
             ZStack {
                 Color.black
@@ -45,10 +44,10 @@ struct MeasureView: View {
                 DragGesture(minimumDistance: 4)
                     .onChanged { model.dragChanged(start: $0.startLocation, location: $0.location) }
                     .onEnded { _ in model.dragEnded() },
-                including: drag
+                including: gestures
             )
-            .simultaneousGesture(TapGesture(count: 2).onEnded { model.clearGuide() }, including: others)
-            .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in showsSettings = true }, including: others)
+            .simultaneousGesture(TapGesture(count: 2).onEnded { model.clearGuide() }, including: gestures)
+            .simultaneousGesture(LongPressGesture(minimumDuration: 0.6).onEnded { _ in showsSettings = true }, including: gestures)
             // Touching a locked screen points at the lock.
             .simultaneousGesture(
                 SpatialTapGesture().onEnded { _ in flashUnlockHint() },
