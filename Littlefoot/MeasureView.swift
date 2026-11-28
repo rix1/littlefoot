@@ -40,9 +40,11 @@ struct MeasureView: View {
                 .id(orientation.down)
                 .transition(.opacity)
 
+                // Off the left edge: it only has to be in the window, and even at 1% opacity
+                // its knob shows faintly against black.
                 VolumeButtonHost(buttons: buttons)
                     .frame(width: 100, height: 30)
-                    .position(x: 50, y: geo.size.height / 2)
+                    .position(x: -200, y: geo.size.height / 2)
                     .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
