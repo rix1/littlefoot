@@ -2,8 +2,8 @@
 
 A one-screen iPhone ruler. A millimetre grid fills the screen, and a guide line gives exact readings.
 Every reading is measured from the **outside edge of the phone**, not the edge of the screen. Put
-the phone next to what you're measuring, line one end up with the phone's top or bottom edge, and
-move the guide to the other end.
+the phone next to what you're measuring, line one end up with the phone's lowest edge, and move the
+guide to the other end.
 
 ## Using it
 
