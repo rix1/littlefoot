@@ -1,25 +1,62 @@
 import Observation
 import UIKit
 
+/// One step of calibration: a bank card side laid flush with `edge`.
+struct CalibrationStep: Equatable {
+    let edge: PhoneEdge
+    let length: Double
+    let cardSide: String
+
+    static let all = [
+        CalibrationStep(edge: .bottom, length: 85.60, cardSide: "lengthwise"),
+        CalibrationStep(edge: .top, length: 85.60, cardSide: "lengthwise"),
+        CalibrationStep(edge: .left, length: 53.98, cardSide: "crosswise"),
+        CalibrationStep(edge: .right, length: 53.98, cardSide: "crosswise"),
+    ]
+}
+
 @MainActor
 @Observable
 final class MeasureModel {
+    /// One per app, so the Touch Lock shortcut can reach the screen.
+    static let shared = MeasureModel()
+
     let device: DeviceGeometry
     var bezel: Bezel {
         didSet { saveBezel() }
     }
     var guide: Guide?
+    /// While locked, touches do nothing, so things can rest on the screen. Volume buttons still work.
+    private(set) var touchLocked = false
+    /// Physical screen size in points.
     var screenSize: CGSize = .zero
 
+    /// The edge measured from: the one facing down, kept while a guide is out so tilting the phone
+    /// to read it doesn't move zero.
+    private(set) var down: PhoneEdge = .bottom
+    @ObservationIgnored private var gravityDown: PhoneEdge = .bottom
+
+    private(set) var calibrationIndex: Int?
+    @ObservationIgnored private var bezelBeforeCalibration: Bezel?
+
+    var calibrationStep: CalibrationStep? {
+        calibrationIndex.map { CalibrationStep.all[$0] }
+    }
+
+    var orientation: Orientation {
+        Orientation(down: calibrationStep?.edge ?? down)
+    }
+
     var ruler: Ruler {
-        Ruler(pointsPerMM: device.pointsPerMM, screenSize: screenSize, bezel: bezel)
+        Ruler(pointsPerMM: device.pointsPerMM,
+              size: orientation.logicalSize(screenSize),
+              bezel: orientation.logicalBezel(bezel))
     }
 
     // Volume-button acceleration: quick repeats in one direction (holding the button) take bigger steps.
     @ObservationIgnored private var lastPress: (direction: VolumeButtons.Press, time: Date)?
     @ObservationIgnored private var streak = 0
-    /// After a guide is pushed off its edge, ignore the rest of that run of presses so holding the
-    /// button doesn't go on to pull a new guide from the other edge.
+    /// After the guide is pushed back into the zero edge, ignore the rest of that run of presses.
     @ObservationIgnored private var swallowStreak = false
     @ObservationIgnored private var dragStartReading: Double?
     @ObservationIgnored private var lastTickMM: Int?
@@ -38,16 +75,32 @@ final class MeasureModel {
             bezel = device.defaultBezel
         }
         #if DEBUG
-        // For screenshots: launch with `-previewGuide top:120` or `-previewGuide bottom:85.6`.
-        if let spec = UserDefaults.standard.string(forKey: "previewGuide")?.split(separator: ":"),
-           spec.count == 2, let origin = PhoneEdge(rawValue: String(spec[0])), let reading = Double(spec[1]) {
-            guide = Guide(origin: origin, reading: reading)
+        // For screenshots: launch with `-previewDown left -previewGuide 40` or `-previewCalibration 2`.
+        let defaults = UserDefaults.standard
+        if let edge = defaults.string(forKey: "previewDown").flatMap(PhoneEdge.init(rawValue:)) {
+            down = edge
+            gravityDown = edge
+        }
+        if defaults.object(forKey: "previewGuide") != nil {
+            guide = Guide(reading: defaults.double(forKey: "previewGuide"))
+        }
+        if defaults.object(forKey: "previewCalibration") != nil {
+            startCalibration()
+            calibrationIndex = defaults.integer(forKey: "previewCalibration")
         }
         #endif
     }
 
+    // MARK: Orientation
+
+    func gravityChanged(_ edge: PhoneEdge) {
+        gravityDown = edge
+        if guide == nil { down = edge }
+    }
+
     // MARK: Volume buttons
 
+    /// Volume up moves the guide away from the zero edge, volume down back towards it.
     func volumePressed(_ press: VolumeButtons.Press) {
         let now = Date()
         let isRepeat = lastPress.map { $0.direction == press && now.timeIntervalSince($0.time) < 0.25 } ?? false
@@ -57,19 +110,15 @@ final class MeasureModel {
         guard !swallowStreak else { return }
 
         let ruler = ruler
-        // Volume down pulls a guide from the top, volume up from the bottom.
-        var guide = self.guide ?? Guide(
-            origin: press == .down ? .top : .bottom,
-            reading: ruler.readingRange(from: press == .down ? .top : .bottom).lowerBound
-        )
-        // Down moves the line down the screen: away from the top edge, towards the bottom one.
-        let direction = (press == .down) == (guide.origin == .top) ? 1 : -1
-        let range = ruler.readingRange(from: guide.origin)
+        let direction = press == .up ? 1 : -1
+        guard var guide = self.guide ?? (direction > 0 ? Guide(reading: ruler.readingRange.lowerBound) : nil) else {
+            bump.impactOccurred(intensity: 0.4)
+            return
+        }
 
-        if direction < 0 && guide.reading <= range.lowerBound + 0.001 {
-            self.guide = nil
+        if direction < 0, guide.reading <= ruler.readingRange.lowerBound + 0.001, calibrationStep == nil {
+            clearGuide()
             swallowStreak = true
-            bump.impactOccurred(intensity: 0.6)
             return
         }
 
@@ -79,7 +128,7 @@ final class MeasureModel {
         case ..<18: 2
         default: 5
         }
-        let next = ruler.clamp(Ruler.step(guide.reading, by: step, direction: direction), from: guide.origin)
+        let next = ruler.clamp(Ruler.step(guide.reading, by: step, direction: direction))
         if next == guide.reading {
             bump.impactOccurred(intensity: 0.4)
         } else {
@@ -92,25 +141,25 @@ final class MeasureModel {
     // MARK: Dragging
 
     /// Dragging moves the guide by as much as the finger moves, from wherever the finger is.
-    /// With no guide, the first drag makes one: dragging down pulls it from the top, up from the
-    /// bottom, and the line starts under the finger.
+    /// With no guide, the first drag makes one under the finger. Points are in screen coordinates.
     func dragChanged(start: CGPoint, location: CGPoint) {
         let ruler = ruler
-        let dy = location.y - start.y
-        if guide == nil {
-            guard abs(dy) > 2 else { return }
-            let origin: PhoneEdge = dy > 0 ? .top : .bottom
-            guide = Guide(origin: origin, reading: ruler.clamp(ruler.mm(atY: location.y, from: origin), from: origin))
+        let orientation = orientation
+        let startY = orientation.logicalY(start, screen: screenSize)
+        let y = orientation.logicalY(location, screen: screenSize)
+        guard var guide else {
+            guard abs(y - startY) > 2 else { return }
+            guide = Guide(reading: ruler.clamp(ruler.mm(atY: y)))
             dragStartReading = nil
             tick()
             return
         }
-        guard var guide else { return }
+        // Upwards (smaller logical y) is away from zero.
+        let delta = Double(startY - y) / ruler.pointsPerMM
         if dragStartReading == nil {
-            dragStartReading = guide.reading - Double(guide.origin == .top ? dy : -dy) / ruler.pointsPerMM
+            dragStartReading = guide.reading - delta
         }
-        let delta = Double(guide.origin == .top ? dy : -dy) / ruler.pointsPerMM
-        guide.reading = ruler.clamp(dragStartReading! + delta, from: guide.origin)
+        guide.reading = ruler.clamp(dragStartReading! + delta)
         self.guide = guide
         tick()
     }
@@ -118,9 +167,9 @@ final class MeasureModel {
     func dragEnded() {
         dragStartReading = nil
         lastTickMM = nil
-        // Dragged all the way back to its edge: put it away.
-        if let guide, guide.reading <= ruler.readingRange(from: guide.origin).lowerBound + 0.05 {
-            self.guide = nil
+        // Dragged all the way back to the zero edge: put it away.
+        if let guide, calibrationStep == nil, guide.reading <= ruler.readingRange.lowerBound + 0.05 {
+            clearGuide()
         }
     }
 
@@ -133,31 +182,63 @@ final class MeasureModel {
     }
 
     func clearGuide() {
-        guard guide != nil else { return }
+        guard guide != nil, calibrationStep == nil else { return }
         guide = nil
+        down = gravityDown
         bump.impactOccurred(intensity: 0.6)
+    }
+
+    // MARK: Touch lock
+
+    func setTouchLocked(_ locked: Bool) {
+        guard locked != touchLocked else { return }
+        touchLocked = locked
+        dragStartReading = nil
+        bump.impactOccurred(intensity: locked ? 1 : 0.7)
     }
 
     // MARK: Calibration
 
-    /// Treats the current guide as showing `knownLength`, and moves its edge's bezel to match.
-    /// The line stays where it is on screen.
-    func calibrate(knownLength: Double) {
-        guard var guide else { return }
-        bezel[guide.origin] += knownLength - guide.reading
-        guide.reading = knownLength
-        self.guide = guide
+    /// Walks through the four edges. Each step turns the screen so that edge is at the bottom and
+    /// puts the guide where a card's far end should be; the user nudges it onto the real end.
+    func startCalibration() {
+        bezelBeforeCalibration = bezel
+        touchLocked = false
+        calibrationIndex = 0
+        guide = Guide(reading: CalibrationStep.all[0].length)
+    }
+
+    /// Saves this edge from where the guide is (unless skipping) and moves to the next one.
+    func finishCalibrationStep(save: Bool) {
+        guard let index = calibrationIndex, let guide else { return }
+        let step = CalibrationStep.all[index]
+        if save {
+            bezel[step.edge] += step.length - guide.reading
+        }
+        bump.impactOccurred(intensity: 0.7)
+        let next = index + 1
+        if next < CalibrationStep.all.count {
+            calibrationIndex = next
+            self.guide = Guide(reading: CalibrationStep.all[next].length)
+        } else {
+            endCalibration()
+        }
+    }
+
+    func cancelCalibration() {
+        if let bezelBeforeCalibration { bezel = bezelBeforeCalibration }
+        endCalibration()
+    }
+
+    private func endCalibration() {
+        calibrationIndex = nil
+        bezelBeforeCalibration = nil
+        guide = nil
+        down = gravityDown
     }
 
     func resetBezel() {
-        if let guide {
-            // Keep the line where it is on screen.
-            let y = ruler.y(forMM: guide.reading, from: guide.origin)
-            bezel = device.defaultBezel
-            self.guide?.reading = ruler.mm(atY: y, from: guide.origin)
-        } else {
-            bezel = device.defaultBezel
-        }
+        bezel = device.defaultBezel
     }
 
     private func saveBezel() {

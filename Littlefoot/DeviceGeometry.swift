@@ -73,9 +73,9 @@ struct DeviceGeometry {
         if let spec {
             let vertical = (spec.height - screenHeightMM) / 2
             let horizontal = (spec.width - screenWidthMM) / 2
-            defaultBezel = Bezel(top: vertical, bottom: vertical, left: horizontal)
+            defaultBezel = Bezel(top: vertical, bottom: vertical, left: horizontal, right: horizontal)
         } else {
-            defaultBezel = Bezel(top: 2.4, bottom: 2.4, left: 2.4)
+            defaultBezel = Bezel(top: 2.4, bottom: 2.4, left: 2.4, right: 2.4)
         }
     }
 

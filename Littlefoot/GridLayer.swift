@@ -1,19 +1,18 @@
 import SwiftUI
 
-/// Millimetre grid measured from the phone's outer edges. Lines every 5 mm, ticks every mm along
-/// the left and bottom edges, and labels every 10 mm. The vertical scale counts from `yOrigin`.
+/// Millimetre grid in the logical frame, measured from the phone's outer edges. Lines every 5 mm,
+/// ticks every mm along the left and bottom, labels every 10 mm. The side scale counts up from
+/// the zero edge at the bottom, which is marked in yellow.
 struct GridLayer: View, Equatable {
     let ruler: Ruler
-    let yOrigin: PhoneEdge
 
     var body: some View {
         Canvas { context, size in
-            let left = ruler.bezel.left
-            let yRange = ruler.readingRange(from: yOrigin)
-            let xRange = left...(left + ruler.screenWidthMM)
+            let yRange = ruler.readingRange
+            let xRange = ruler.bezel.left...(ruler.bezel.left + ruler.widthMM)
 
             for mm in stride(from: Int(yRange.lowerBound.rounded(.up)), through: Int(yRange.upperBound.rounded(.down)), by: 1) {
-                let y = ruler.y(forMM: Double(mm), from: yOrigin)
+                let y = ruler.y(forMM: Double(mm))
                 let kind = Mark(mm)
                 if kind != .mm {
                     context.fill(Path(CGRect(x: 0, y: y - 0.25, width: size.width, height: 0.5)),
@@ -39,6 +38,10 @@ struct GridLayer: View, Equatable {
                     context.draw(label(mm), at: CGPoint(x: x, y: size.height - Mark.cm.tickLength - 3), anchor: .bottom)
                 }
             }
+
+            // Zero is at this edge.
+            context.fill(Path(CGRect(x: 0, y: size.height - 3, width: size.width, height: 3)),
+                         with: .color(.guide.opacity(0.7)))
         }
         .allowsHitTesting(false)
     }

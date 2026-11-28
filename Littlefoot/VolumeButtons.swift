@@ -25,6 +25,7 @@ final class VolumeButtons {
     private let neutral: Float = 0.5
 
     func attach(_ slider: UISlider) {
+        log("found the volume slider")
         self.slider = slider
         if isRunning { recenter() }
     }
@@ -61,8 +62,10 @@ final class VolumeButtons {
         guard isRunning else { return }
         if let target = pendingTarget, abs(new - target) < 0.01 {
             pendingTarget = nil
+            log("reset landed at \(new)")
             return
         }
+        log("volume \(old) → \(new)")
         if new > old {
             onPress?(.up)
         } else if new < old {
@@ -72,9 +75,17 @@ final class VolumeButtons {
     }
 
     private func recenter() {
-        guard let slider, abs(session.outputVolume - neutral) > 0.01 else { return }
+        guard abs(session.outputVolume - neutral) > 0.01 else { return }
+        guard let slider else {
+            log("no volume slider yet, can't reset")
+            return
+        }
         pendingTarget = neutral
         slider.value = neutral
+    }
+
+    private func log(_ message: String) {
+        print("[volume] \(message)")
     }
 }
 
@@ -82,17 +93,39 @@ final class VolumeButtons {
 struct VolumeButtonHost: UIViewRepresentable {
     let buttons: VolumeButtons
 
-    func makeUIView(context: Context) -> MPVolumeView {
-        let view = MPVolumeView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+    func makeUIView(context: Context) -> HiddenVolumeView {
+        let view = HiddenVolumeView(frame: CGRect(x: 0, y: 0, width: 100, height: 30))
         view.alpha = 0.01
         view.isUserInteractionEnabled = false
-        DispatchQueue.main.async {
-            if let slider = view.subviews.compactMap({ $0 as? UISlider }).first {
-                buttons.attach(slider)
-            }
-        }
+        view.onSlider = { [buttons] slider in buttons.attach(slider) }
         return view
     }
 
-    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
+    func updateUIView(_ uiView: HiddenVolumeView, context: Context) {}
+}
+
+/// MPVolumeView builds its slider lazily, somewhere inside its own subviews, so look for it
+/// whenever it lays out until it turns up.
+final class HiddenVolumeView: MPVolumeView {
+    var onSlider: ((UISlider) -> Void)?
+    private weak var slider: UISlider?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard slider == nil, let found = Self.findSlider(in: self) else { return }
+        slider = found
+        onSlider?(found)
+    }
+
+    private static func findSlider(in view: UIView) -> UISlider? {
+        for subview in view.subviews {
+            if let slider = subview as? UISlider ?? findSlider(in: subview) { return slider }
+        }
+        return nil
+    }
 }

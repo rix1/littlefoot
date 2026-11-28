@@ -2,25 +2,31 @@ import SwiftUI
 
 struct SettingsSheet: View {
     @Bindable var model: MeasureModel
-    @State private var knownLength = 85.60
+    let startCalibration: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    LabeledContent("Phone", value: model.device.name)
-                    LabeledContent("Pixel density", value: "\(Int(model.device.ppi)) ppi")
+                    Button("Calibrate with a bank card", action: startCalibration)
+                } header: {
+                    Text("Calibrate")
                 } footer: {
-                    if !model.device.isKnown {
-                        Text("This model isn't in Littlefoot's table, so the scale and edges are estimates. Calibrate below.")
-                    }
+                    Text("""
+                        You need a bank card and something with a straight side, like a book or a wall. \
+                        For each edge of the phone, push that edge against the book and lay the card on the \
+                        screen with its end against the book too. Then move the line to the card's far end \
+                        with the volume buttons, and save.
+                        """)
                 }
 
                 Section {
-                    edge("Top", value: $model.bezel.top)
-                    edge("Bottom", value: $model.bezel.bottom)
-                    edge("Left", value: $model.bezel.left)
+                    ForEach(PhoneEdge.allCases, id: \.self) { edge in
+                        Stepper(value: $model.bezel[edge], in: 0...10, step: 0.05) {
+                            LabeledContent(edge.name, value: format(model.bezel[edge]))
+                        }
+                    }
                     if model.bezel != model.device.defaultBezel {
                         Button("Reset to \(model.device.isKnown ? model.device.name : "estimated") values") {
                             model.resetBezel()
@@ -33,29 +39,12 @@ struct SettingsSheet: View {
                 }
 
                 Section {
-                    if let guide = model.guide {
-                        LabeledContent("Guide reads", value: format(guide.reading))
-                        HStack {
-                            Text("It should read")
-                            Spacer()
-                            TextField("mm", value: $knownLength, format: .number.precision(.fractionLength(0...2)))
-                                .keyboardType(.decimalPad)
-                                .multilineTextAlignment(.trailing)
-                                .frame(width: 90)
-                            Text("mm").foregroundStyle(.secondary)
-                        }
-                        Button("Adjust \(guide.origin == .top ? "top" : "bottom") edge to match") {
-                            model.calibrate(knownLength: knownLength)
-                        }
-                        .disabled(abs(knownLength - guide.reading) < 0.005)
-                    } else {
-                        Text("Put something of known length against the top or bottom edge of the phone, pull a guide to its other end, and come back here.")
-                            .foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("Calibrate")
+                    LabeledContent("Phone", value: model.device.name)
+                    LabeledContent("Pixel density", value: "\(Int(model.device.ppi)) ppi")
                 } footer: {
-                    Text("A bank card is 85.60 × 53.98 mm.")
+                    if !model.device.isKnown {
+                        Text("This model isn't in Littlefoot's table, so the scale and edges are estimates. Calibrate to fix the edges.")
+                    }
                 }
             }
             .navigationTitle("Littlefoot")
@@ -68,13 +57,7 @@ struct SettingsSheet: View {
         }
     }
 
-    private func edge(_ title: String, value: Binding<Double>) -> some View {
-        Stepper(value: value, in: 0...10, step: 0.05) {
-            LabeledContent(title, value: format(value.wrappedValue, digits: 2))
-        }
-    }
-
-    private func format(_ mm: Double, digits: Int = 1) -> String {
-        mm.formatted(.number.precision(.fractionLength(digits))) + " mm"
+    private func format(_ mm: Double) -> String {
+        mm.formatted(.number.precision(.fractionLength(2))) + " mm"
     }
 }

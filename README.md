@@ -7,17 +7,19 @@ move the guide to the other end.
 
 ## Using it
 
-- **Volume down** pulls a guide in from the top edge. **Volume up** pulls one in from the bottom.
-  After that, down moves the line down the screen and up moves it up.
-- A single press moves the line 0.5 mm, snapping to the next half millimetre. Hold a button and the
-  steps grow to 1, 2 and then 5 mm.
-- Push the guide back into its own edge and it goes away. The rest of that press is ignored, so you
-  can let go and press again to pull a guide from the other edge.
-- **Drag** anywhere to move the guide by as much as your finger moves. With no guide, dragging down
-  pulls one from the top and dragging up pulls one from the bottom, with the line under your finger.
-- **Double-tap** clears the guide. **Touch and hold** opens calibration.
-- The side labels count from whichever edge the guide comes from. The bottom labels count from the
-  phone's left edge.
+- **Zero is the edge facing down.** It's marked in yellow, and the screen turns so labels and the
+  reading are always upright, including upside down and sideways. Lying flat, the phone keeps the
+  last edge, so tip it towards the edge you want before you put it down. While a guide is out,
+  zero stays put, so you can pick the phone up to read it.
+- **Volume up** pulls a guide out from the zero edge and moves it away. **Volume down** brings it
+  back. A press moves 0.5 mm, snapping to the next half millimetre, and holding the button speeds
+  up to 1, 2 and then 5 mm steps. Push the guide back into the zero edge and it goes away.
+- **Drag** anywhere to move the guide by as much as your finger moves. With no guide, a drag
+  makes one under your finger.
+- **Double-tap** clears the guide. **Touch and hold** opens settings.
+- **Lock** (top corner): tap it before putting things on the screen. Touches then do nothing, but
+  the volume buttons still work. Hold the lock for a second to unlock. The Action button can
+  toggle it too: Settings → Action Button → Shortcut → Littlefoot → Touch Lock.
 
 ## How the numbers are worked out
 
@@ -27,10 +29,20 @@ Half of what's left of the body on each axis is the gap between the phone's edge
 assuming the screen is centred. On an iPhone 17 that's 6.04 pt per mm, and 2.41 mm at the top and
 bottom.
 
-Those figures come from spec sheets, so each edge may be off by a few tenths of a mm. To calibrate
-an edge, hold something of known length against it (a bank card is 85.60 × 53.98 mm), line the guide
-up with its other end, touch and hold, and tap *Adjust … edge to match*. Offsets are saved per
-phone model. Models not in the table get estimates (460 ppi, 2.4 mm edges) and need calibrating.
+Those figures come from spec sheets, so each edge may be off by a few tenths of a mm. **Calibrate**
+(touch and hold → *Calibrate with a bank card*) walks through the four edges. For each one, push
+that edge of the phone against a book, lay a bank card on the screen with its end against the book
+too, and move the line to the card's far end. Top and bottom use the card's length (85.60 mm), the
+sides its width (53.98 mm). The edges can also be adjusted by hand in settings. Offsets are saved
+per phone model. Models not in the table get estimates (460 ppi, 2.4 mm edges) and need
+calibrating.
+
+## Orientation
+
+`GravityWatcher.swift` reads gravity from Core Motion, which needs no permission and isn't
+affected by rotation lock. The edge pointing down has to stay down for about a third of a second
+before zero moves to it. Everything is drawn in one "logical" frame, with zero at the bottom and
+readings growing upwards, then rotated onto the screen (`Orientation` in `Ruler.swift`).
 
 ## Volume buttons
 
@@ -48,5 +60,6 @@ Open `Littlefoot.xcodeproj` in Xcode, pick your iPhone and press Run. The projec
 For simulator screenshots, debug builds accept a starting guide:
 
 ```sh
-xcrun simctl launch booted com.rix1.littlefoot -previewGuide top:123.4
+xcrun simctl launch booted com.rix1.littlefoot -previewDown left -previewGuide 40
+xcrun simctl launch booted com.rix1.littlefoot -previewCalibration 2
 ```
