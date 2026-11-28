@@ -5,9 +5,10 @@ import SwiftUI
 struct SavedMeasurementView: View {
     @Binding var item: SavedMeasurement
     let model: MeasureModel
+    @State private var season = Season.springAutumn
 
     var body: some View {
-        let size = ShoeSize(footMM: item.reading)
+        let size = ShoeSize(footMM: item.reading, season: season)
         Form {
             Section {
                 TextField("Name", text: $item.name)
@@ -17,15 +18,23 @@ struct SavedMeasurementView: View {
             }
 
             Section {
+                Picker("Season", selection: $season) {
+                    ForEach(Season.allCases) { Text($0.shortName) }
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+
                 ForEach(max(15, size.eu - 2)...(size.eu + 1), id: \.self) { eu in
                     let room = size.room(eu: eu)
+                    let fit = size.fit(room: room)
                     HStack(spacing: 14) {
                         Text("EU \(eu)")
                             .font(.body.weight(.semibold))
                             .monospacedDigit()
                             .frame(width: 58, alignment: .leading)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(ShoeSize.fit(room: room))
+                            Text(fit.text)
                             Text(room < 0
                                  ? "About \(mm(-room)) shorter than the foot"
                                  : "About \(mm(ShoeSize.insole(eu: eu))) inside, \(mm(room)) of room")
@@ -38,12 +47,12 @@ struct SavedMeasurementView: View {
                                 .foregroundStyle(Color.accentColor)
                         }
                     }
-                    .opacity(room < 6 || room >= 22 ? 0.5 : 1)
+                    .opacity(fit.fits ? 1 : 0.5)
                 }
             } header: {
                 Text("Shoe sizes")
             } footer: {
-                Text("Insole lengths are typical for each size; brands differ by up to a size, so check the insole length on the brand's own chart. Aim for 10–17 mm of room, and a little more for winter boots worn with wool socks.")
+                Text("Insole lengths are typical for each size; brands differ by up to a size, so check the insole length on the brand's own chart. \(size.isWinter ? "Winter boots want about 12–21 mm of room for wool socks; much more lets the foot get cold." : "Aim for 10–18 mm of room.")")
             }
 
             Section {

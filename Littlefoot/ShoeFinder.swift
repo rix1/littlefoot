@@ -15,6 +15,8 @@ enum Season: String, CaseIterable, Identifiable {
         }
     }
 
+    var shortName: String { self == .springAutumn ? "Spring/autumn" : name }
+
     var symbol: String {
         switch self {
         case .summer: "sun.max"
@@ -59,7 +61,9 @@ struct ShoeBrand: Identifiable, Hashable {
 }
 
 /// Shoe size from foot length. Kids' shoes want room in front of the toes to grow into;
-/// Vivobarefoot asks for 6–14 mm, and 12 mm is a common rule for children.
+/// Vivobarefoot asks for 6–14 mm, and 12 mm is a common rule for children. Winter boots want a
+/// few millimetres more for thick socks: fitting guides mostly say about 15 mm, and warn that much
+/// more lets the foot get cold.
 ///
 /// EU sizes count Paris points (2/3 cm) of the shoe's last, which runs about 10 mm longer than the
 /// insole: Hugo Boss's kids' chart has 13.0, 13.6 and 14.3 cm insoles for EU 21, 22 and 23. So
@@ -67,15 +71,19 @@ struct ShoeBrand: Identifiable, Hashable {
 /// earlier version did, suggests shoes about a size and a half too small.) Brands differ by up to
 /// a size, so the insole length is the number to check against each brand's chart.
 struct ShoeSize {
-    static let growingRoom = 12.0
-
-    /// Vivobarefoot's range of room in front of the toes.
-    static let toeRoom = 6.0...14.0
-
     let footMM: Double
+    var season: Season = .springAutumn
+
+    var isWinter: Bool { season == .winter }
+
+    /// Room to aim for in front of the toes.
+    var growingRoom: Double { isWinter ? 15 : 12 }
+
+    /// Room that still fits well: Vivobarefoot's range, or a winter boot's.
+    var goodRoom: ClosedRange<Double> { isWinter ? 12...21 : 6...14 }
 
     /// What to look for inside the shoe.
-    var innerLengthMM: Double { footMM + Self.growingRoom }
+    var innerLengthMM: Double { footMM + growingRoom }
 
     /// The smallest size that leaves the growing room (within half a millimetre).
     var eu: Int {
@@ -93,14 +101,34 @@ struct ShoeSize {
     }
 
     /// How a size with this much toe room fits.
-    static func fit(room: Double) -> String {
-        switch room {
-        case ..<6: "Too small"
-        case ..<10: "Snug: fits now, outgrown soon"
-        case ..<17: "Good fit, with room to grow"
-        case ..<22: "Roomy: winter boots with thick socks"
-        default: "Too big"
+    func fit(room: Double) -> Fit {
+        if isWinter {
+            switch room {
+            case ..<9: .tooSmall("Too small with thick socks")
+            case ..<12: .ok("Snug: tight with wool socks")
+            case ..<22: .ok("Good fit, with room for socks and growing")
+            case ..<25: .ok("Roomy: may feel cold and loose at first")
+            default: .tooBig("Too big")
+            }
+        } else {
+            switch room {
+            case ..<6: .tooSmall("Too small")
+            case ..<10: .ok("Snug: fits now, outgrown soon")
+            case ..<19: .ok("Good fit, with room to grow")
+            case ..<23: .ok("Roomy: lots to grow into")
+            default: .tooBig("Too big")
+            }
         }
+    }
+
+    enum Fit {
+        case tooSmall(String), ok(String), tooBig(String)
+
+        var text: String {
+            switch self { case .tooSmall(let t), .ok(let t), .tooBig(let t): t }
+        }
+
+        var fits: Bool { if case .ok = self { true } else { false } }
     }
 
     /// New: Google's Shopping tab. Second hand: Finn.no and Tise, the Norwegian marketplaces.
@@ -158,9 +186,9 @@ final class ShoeSearch {
 
     /// A prompt for an AI agent with web access to find shoes that fit and can be bought now.
     var agentPrompt: String {
-        let size = ShoeSize(footMM: footMM ?? 0)
-        let low = size.footMM + ShoeSize.toeRoom.lowerBound
-        let high = size.footMM + ShoeSize.toeRoom.upperBound
+        let size = ShoeSize(footMM: footMM ?? 0, season: season)
+        let low = size.footMM + size.goodRoom.lowerBound
+        let high = size.footMM + size.goodRoom.upperBound
         let brandList = orderedBrands.joined(separator: ", ")
         let condition = secondHand
             ? "Second hand: look on Finn.no and Tise first, then other second-hand sites that deliver to Norway."
@@ -173,7 +201,7 @@ final class ShoeSearch {
 
         Foot
         - Foot length: \(promptMM(size.footMM)), measured heel to longest toe (the longer foot).
-        - Look for an inner length of about \(promptMM(size.innerLengthMM)): the foot plus \(Int(ShoeSize.growingRoom)) mm to grow into. Anything from \(promptMM(low)) to \(promptMM(high)) is fine.
+        - Look for an inner length of about \(promptMM(size.innerLengthMM)): the foot plus \(Int(size.growingRoom)) mm to grow into\(size.isWinter ? " and for thick socks" : ""). Anything from \(promptMM(low)) to \(promptMM(high)) is fine.
         - That's roughly EU \(size.eu), but sizes differ between brands. Use each brand's own size chart and its inner length, not the EU number.
 
         What I want
@@ -355,7 +383,7 @@ private struct ShoeResults: View {
     @State private var copied = false
 
     var body: some View {
-        let size = ShoeSize(footMM: search.footMM ?? 0)
+        let size = ShoeSize(footMM: search.footMM ?? 0, season: search.season)
         let brands = search.orderedBrands
         List {
             Section {
@@ -368,7 +396,7 @@ private struct ShoeResults: View {
                         .foregroundStyle(.primary)
                 }
             } footer: {
-                Text("That's the foot plus \(Int(ShoeSize.growingRoom)) mm to grow into. EU \(size.eu - 1) would leave \(mm(size.room(eu: size.eu - 1))). Sizes differ between brands, so check the insole length on each brand's size chart. Vivobarefoot asks for 6–14 mm of room in front of the toes.")
+                Text("That's the foot plus \(Int(size.growingRoom)) mm to grow into\(size.isWinter ? " and for thick socks" : ""). EU \(size.eu - 1) would leave \(mm(size.room(eu: size.eu - 1))). Sizes differ between brands, so check the insole length on each brand's size chart. Vivobarefoot asks for 6–14 mm of room in front of the toes.")
             }
 
             Section {
